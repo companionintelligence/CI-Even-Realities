@@ -1,0 +1,171 @@
+name: Release .ehpk
+
+# Builds ci-companion.ehpk, the package that gets uploaded to Even Hub. Dispatch
+# only, like the other workflows (see docs/CI.md).
+#
+# A plain dispatch is a dry run: it checks the app, packs it and uploads the
+# .ehpk as a workflow artifact. With attach_to_draft_release=true it also puts
+# that file on a DRAFT GitHub release v<version in ci-glasses-app/app.json>,
+# creating the draft if there is none. It never publishes a release, refuses a
+# version that is already published, and never uploads to Even Hub: evenhub-cli
+# has no publish command (see PUBLISHING.md).
+#
+#   gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main
+#   gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main \
+#     -f attach_to_draft_release=true
+#
+# There are no repository secrets to add: npm ci and the release both use the
+# run's own GITHUB_TOKEN.
+on:
+  workflow_dispatch:
+    inputs:
+      attach_to_draft_release:
+        description: Attach the .ehpk to a draft GitHub release (unticked = dry run)
+        type: boolean
+        default: false
+
+# One at a time, so two runs cannot both create a draft for the same version.
+concurrency:
+  group: release-ehpk
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    name: Check and pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read # npm ci pulls the private @companionintelligence/* packages
+    defaults:
+      run:
+        working-directory: ci-glasses-app
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.0'
+          cache: 'npm'
+          cache-dependency-path: ci-glasses-app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Style canon lint
+        run: npm run lint:canon
+
+      - name: Unit tests
+        run: npm test
+
+      # `evenhub pack` exits 0 even when it rejects app.json or cannot pack, so
+      # the file itself is what proves this step worked.
+      - name: Pack .ehpk
+        id: pack
+        run: |
+          rm -f ci-companion.ehpk
+          npm run pack:ehpk
+          if [ ! -s ci-companion.ehpk ] || [ "$(head -c 4 ci-companion.ehpk)" != "EHPK" ]; then
+            echo "::error title=No .ehpk::evenhub pack did not write a package. Its message is above."
+            exit 1
+          fi
+          version="$(node -p "require('./app.json').version")"
+          digest="$(sha256sum ci-companion.ehpk | cut -d' ' -f1)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          {
+            echo "### ci-companion.ehpk $version"
+            echo
+            echo "- Built from \`$GITHUB_REF_NAME\` at \`$GITHUB_SHA\`"
+            echo "- sha256 \`$digest\`"
+            echo "- Even Hub: not uploaded. That is a manual step in the portal (PUBLISHING.md)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload .ehpk
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-companion-ehpk
+          path: ci-glasses-app/ci-companion.ehpk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Say why nothing was released
+        if: ${{ !inputs.attach_to_draft_release }}
+        run: |
+          why="Dry run: attach_to_draft_release was off, so no GitHub release was created or changed. The package is the ci-companion-ehpk artifact of this run."
+          echo "::notice title=Dry run::$why"
+          echo "- $why" >> "$GITHUB_STEP_SUMMARY"
+
+  # A separate job, so the write token never meets npm install scripts.
+  draft-release:
+    name: Attach to a draft release
+    needs: pack
+    if: inputs.attach_to_draft_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create or update a draft release
+
+    steps:
+      - name: Download .ehpk
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-companion-ehpk
+
+      - name: Create or update the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.pack.outputs.version }}
+        run: |
+          fail() { echo "::error title=Not attached::$1"; exit 1; }
+
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "The version in app.json is not x.y.z."
+          tag="v$VERSION"
+
+          # One line per release with this tag, "true" for a draft. Drafts are
+          # only listed to a token that can write.
+          found="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\") | .draft")"
+          case "$found" in
+            "" | true) ;;
+            *false*) fail "$tag is already published. Bump the version in ci-glasses-app/app.json." ;;
+            *) fail "There is more than one draft for $tag. Delete all but one, then run again." ;;
+          esac
+
+          # Publishing a draft whose tag already exists leaves the tag where it
+          # is, so an existing tag must already be the commit that was built.
+          ref="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object | .type + \" \" + .sha")"
+          if [ -n "$ref" ]; then
+            read -r type commit <<< "$ref"
+            if [ "$type" = "tag" ]; then
+              commit="$(gh api "repos/$GH_REPO/git/tags/$commit" --jq .object.sha)"
+            fi
+            [ "$commit" = "$GITHUB_SHA" ] ||
+              fail "Tag $tag is at $commit, but this run built $GITHUB_SHA. Run it with --ref $tag, or bump the version."
+          fi
+
+          if [ -z "$found" ]; then
+            gh release create "$tag" ci-companion.ehpk \
+              --draft --prerelease --target "$GITHUB_SHA" \
+              --title "CI Companion $VERSION" \
+              --notes "ci-companion.ehpk, built by the release-ehpk workflow from the target commit of this release. It has not been submitted to Even Hub: upload it by hand (PUBLISHING.md) and publish this draft once the portal accepts it."
+          else
+            # Title and notes on an existing draft stay as someone wrote them.
+            gh release upload "$tag" ci-companion.ehpk --clobber
+            gh release edit "$tag" --tag "$tag" --target "$GITHUB_SHA"
+          fi
+
+          url="$(gh release view "$tag" --json url --jq .url)"
+          echo "::notice title=Draft release::$tag is a draft with ci-companion.ehpk attached: $url"
+          echo "Attached ci-companion.ehpk to the draft release [$tag]($url). Nothing is public yet." >> "$GITHUB_STEP_SUMMARY"
