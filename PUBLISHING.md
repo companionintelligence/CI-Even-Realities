@@ -94,6 +94,9 @@ gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities 
   -f attach_to_draft_release=true
 ```
 
+Attaching works only from `main` or from the tag `v<app.json version>`; a dry
+run works from any branch.
+
 Download `ci-companion.ehpk` from the draft release (or, after a dry run,
 `gh run download <run-id> --repo companionintelligence/CI-Even-Realities --name ci-companion-ehpk`)
 and carry on with step 7. `ci.yml` uploads the same artifact on every run.

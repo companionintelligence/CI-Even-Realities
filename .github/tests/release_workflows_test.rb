@@ -185,6 +185,15 @@ test 'draft: creates a draft pre-release at the built commit' do
   created(run_draft)
 end
 
+test 'draft: attaches only from main or the tag of the version' do
+  created(run_draft(ref: 'refs/tags/v0.5.3', refs: [tag_ref('commit', BUILT)]))
+  %w[refs/heads/feature/x refs/heads/main-2 refs/tags/v0.5.2 refs/tags/v0.5.30].each do |ref|
+    run = run_draft(ref: ref)
+    refused(run, %r{Attach only from main or v0\.5\.3, not #{ref}})
+    check(run.calls.empty?, "#{ref}: expected no gh call, got #{run.calls}")
+  end
+end
+
 test 'draft: updates the file and target of an existing draft' do
   run = run_draft(releases: [release(draft: true)])
   check(run.ok, "expected success:\n#{run.output}")

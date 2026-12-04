@@ -6,9 +6,10 @@ name: Release .ehpk
 # A plain dispatch is a dry run: it checks the app, packs it and uploads the
 # .ehpk as a workflow artifact. With attach_to_draft_release=true it also puts
 # that file on a DRAFT GitHub release v<version in ci-glasses-app/app.json>,
-# creating the draft if there is none. It never publishes a release, refuses a
-# version that is already published, and never uploads to Even Hub: evenhub-cli
-# has no publish command (see PUBLISHING.md).
+# creating the draft if there is none. It attaches only from main or from the
+# tag v<version>, never publishes a release, refuses a version that is already
+# published, and never uploads to Even Hub: evenhub-cli has no publish command
+# (see PUBLISHING.md).
 #
 #   gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main
 #   gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main \
@@ -131,6 +132,13 @@ jobs:
 
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "The version in app.json is not x.y.z."
           tag="v$VERSION"
+
+          # Publishing a draft tags the commit it targets, so only main or the
+          # version's own tag may feed one.
+          case "$GITHUB_REF" in
+            refs/heads/main | "refs/tags/$tag") ;;
+            *) fail "Attach only from main or $tag, not $GITHUB_REF." ;;
+          esac
 
           # One line per release with this tag, "true" for a draft. Drafts are
           # only listed to a token that can write.
