@@ -225,8 +225,9 @@ Hub CLI has no publish command. [`PUBLISHING.md`](PUBLISHING.md) is the runbook.
 GitHub can build the same file: `ci.yml` uploads it as a workflow artifact, and
 [`release-ehpk.yml`](.github/workflows/release-ehpk.yml) can also attach it to a
 draft GitHub release when asked ([`docs/ci-pipeline.md`](docs/ci-pipeline.md)).
-Neither needs a repository secret. Only the er.ci.computer deploy does:
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+Neither needs a repository secret. Only a real er.ci.computer deploy needs
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, kept in the
+`er-connect-production` environment
 ([`er-connect/README.md`](er-connect/README.md#or-via-github-actions)).
 
 ---

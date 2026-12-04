@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Runs the shell of the release workflows against a fake gh, and checks the
-# gates around publishing. Needs ruby (standard library only), bash, jq and
+# gates around publishing and deploying. Needs ruby (standard library only), bash, jq and
 # sha256sum, all present on ubuntu-latest.
 #
 #   ruby .github/tests/release_workflows_test.rb
@@ -333,6 +333,69 @@ test 'draft: stops when the release list cannot be read' do
   run = run_draft(env: { 'FAKE_GH_FAIL' => 'api' })
   check(!run.ok, "expected the step to fail:\n#{run.output}")
   check(run.writes.empty?, "expected no release change, got #{run.writes}")
+end
+
+# --- deploy-er-connect.yml ---
+
+test 'deploy-er-connect: a plain dispatch is a dry run' do
+  wf = workflow('deploy-er-connect.yml')
+  input = triggers(wf).dig('workflow_dispatch', 'inputs', 'dry_run')
+  check(input.values_at('type', 'default') == ['boolean', true], "got #{input}")
+  check(wf.dig('jobs', 'deploy', 'if') == '${{ !inputs.dry_run }}', "deploy runs on: #{wf.dig('jobs', 'deploy', 'if').inspect}")
+  check(wf.dig('jobs', 'deploy', 'needs') == 'build', 'deploy does not wait for the checked build')
+end
+
+test 'deploy-er-connect: only the deploy job can see the Cloudflare credentials' do
+  wf = workflow('deploy-er-connect.yml')
+  check(wf.dig('jobs', 'deploy', 'environment') == 'er-connect-production', 'deploy has no protected environment')
+  check(wf['env'].nil?, 'workflow-wide env')
+  wf['jobs'].reject { |id, _| id == 'deploy' }.each do |id, job|
+    check(job['environment'].nil?, "#{id} uses an environment")
+    check(!job.to_s.include?('secrets.CLOUDFLARE'), "#{id} reads a Cloudflare secret")
+  end
+end
+
+test 'deploy-er-connect: a dry run cannot cancel a deploy' do
+  wf = workflow('deploy-er-connect.yml')
+  check(wf['concurrency'].nil? && wf.dig('jobs', 'build', 'concurrency').nil?, 'dry runs share the lock')
+  check(wf.dig('jobs', 'deploy', 'concurrency', 'cancel-in-progress') == false, 'a deploy can be cancelled')
+end
+
+test 'deploy-er-connect: says why a dry run deployed nothing' do
+  step = steps('deploy-er-connect.yml', 'build').find { |s| s['name'] == 'Say why nothing was deployed' }
+  check(step['if'] == '${{ inputs.dry_run }}', "runs on: #{step['if'].inspect}")
+  Dir.mktmpdir do |dir|
+    summary = File.join(dir, 'summary.md')
+    output, status = bash(step['run'], { 'GITHUB_STEP_SUMMARY' => summary }, dir)
+    check(status.success?, output)
+    check(File.read(summary).include?('nothing was deployed'), File.read(summary))
+  end
+end
+
+test 'deploy-er-connect: bundles the wrangler config and the built files' do
+  Dir.mktmpdir do |dir|
+    Dir.mkdir(File.join(dir, 'er-connect'))
+    Dir.mkdir(File.join(dir, 'er-connect', 'dist'))
+    File.write(File.join(dir, 'er-connect', 'wrangler.jsonc'), '{}')
+    File.write(File.join(dir, 'er-connect', 'dist', 'index.html'), '<!doctype html>')
+    File.write(File.join(dir, 'er-connect', '.npmrc'), 'registry')
+    output, status = bash(script('deploy-er-connect.yml', 'build', 'Assemble the deploy bundle'), {}, dir)
+    check(status.success?, output)
+    got = Dir.chdir(File.join(dir, 'er-connect-site')) { Dir.glob('**/*', File::FNM_DOTMATCH).select { |f| File.file?(f) } }
+    check(got.sort == %w[dist/index.html wrangler.jsonc], "bundle holds #{got}")
+  end
+end
+
+test 'deploy-er-connect: a deploy without both secrets stops with the reason' do
+  body = script('deploy-er-connect.yml', 'deploy', 'Check Cloudflare credentials')
+  Dir.mktmpdir do |dir|
+    [['', ''], ['set', ''], ['', 'set']].each do |token, account|
+      output, status = bash(body, { 'CLOUDFLARE_API_TOKEN' => token, 'CLOUDFLARE_ACCOUNT_ID' => account }, dir)
+      check(!status.success? && output.include?('er-connect-production environment'), output)
+    end
+    output, status = bash(body, { 'CLOUDFLARE_API_TOKEN' => 'set', 'CLOUDFLARE_ACCOUNT_ID' => 'set' }, dir)
+    check(status.success?, output)
+  end
 end
 
 abort "#{$failures} failed" if $failures.positive?

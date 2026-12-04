@@ -40,6 +40,14 @@ via its own `package.json` / Docker tag.
   run` commands. Kept separate from the generated `docs/CI.md`, which says
   not to hand-edit it.
 
+### Changed
+
+- **`deploy-er-connect.yml` is a dry run unless asked.** A plain dispatch builds
+  and checks er-connect, including `wrangler deploy --dry-run`, and deploys
+  nothing; `dry_run=false` deploys. Only the deploy job reads the Cloudflare
+  credentials: it runs in the `er-connect-production` environment, which has to
+  be created, restricted to `main` and given the two secrets.
+
 ### Fixed
 
 - **er-connect: the Connect status overflowed its card.** Found verifying the
