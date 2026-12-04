@@ -353,7 +353,7 @@ curl -o webview.png http://localhost:9898/api/screenshot/webview
 
 **Note on networking**: with simulator 0.7.3 the Tauri webview reaches the host's `localhost` fine (verified streaming through `http://localhost:8787`), so `baseUrl=http://localhost:8787` works. If a future simulator build blocks loopback, use your machine's LAN IP (`192.168.x.y:8787`) instead — the hub binds loopback only by default, so that also needs `HUB_BIND=0.0.0.0` + `HUB_TOKEN`. The agent-hub sends permissive CORS headers so the webview's preflight passes.
 
-**Support URL:** <https://ci.computer/support> (the GitHub repository is private, so it is not a usable support link)
+**Support URL:** <https://ci.computer/support>
 
 ---
 
