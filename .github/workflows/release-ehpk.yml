@@ -9,7 +9,9 @@ name: Release .ehpk
 # creating the draft if there is none. It attaches only from main or from the
 # tag v<version>, never publishes a release, refuses a version that is already
 # published, and never uploads to Even Hub: evenhub-cli has no publish command
-# (see PUBLISHING.md).
+# (see PUBLISHING.md). A different .ehpk already on the draft is replaced only
+# with replace_asset=true. Do not attach again while a version is in Even Hub
+# review.
 #
 #   gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main
 #   gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main \
@@ -22,6 +24,10 @@ on:
     inputs:
       attach_to_draft_release:
         description: Attach the .ehpk to a draft GitHub release (unticked = dry run)
+        type: boolean
+        default: false
+      replace_asset:
+        description: Replace a different .ehpk on that draft (never while it is in Even Hub review)
         type: boolean
         default: false
 
@@ -127,6 +133,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.pack.outputs.version }}
+          REPLACE_ASSET: ${{ inputs.replace_asset }}
         run: |
           fail() { echo "::error title=Not attached::$1"; exit 1; }
 
@@ -140,14 +147,17 @@ jobs:
             *) fail "Attach only from main or $tag, not $GITHUB_REF." ;;
           esac
 
-          # One line per release with this tag, "true" for a draft. Drafts are
-          # only listed to a token that can write.
+          # One line per release with this tag: draft (true or false), target,
+          # and the digest of its ci-companion.ehpk ("none" without that file,
+          # "unknown" without a digest). Drafts are only listed to a token that
+          # can write.
           found="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
-            --jq ".[] | select(.tag_name == \"$tag\") | .draft")"
+            --jq ".[] | select(.tag_name == \"$tag\") | [.draft, .target_commitish,
+              ([.assets[] | select(.name == \"ci-companion.ehpk\") | .digest // \"unknown\"]
+                | first // \"none\")] | @tsv")"
           case "$found" in
-            "" | true) ;;
-            *false*) fail "$tag is already published. Bump the version in ci-glasses-app/app.json." ;;
-            *) fail "There is more than one draft for $tag. Delete all but one, then run again." ;;
+            false* | *$'\n'false*) fail "$tag is already published. Bump the version in ci-glasses-app/app.json." ;;
+            *$'\n'*) fail "There is more than one draft for $tag. Delete all but one, then run again." ;;
           esac
 
           # Publishing a draft whose tag already exists leaves the tag where it
@@ -163,17 +173,41 @@ jobs:
               fail "Tag $tag is at $commit, but this run built $GITHUB_SHA. Run it with --ref $tag, or bump the version."
           fi
 
+          digest="sha256:$(sha256sum ci-companion.ehpk | cut -d' ' -f1)"
           if [ -z "$found" ]; then
             gh release create "$tag" ci-companion.ehpk \
               --draft --prerelease --target "$GITHUB_SHA" \
               --title "CI Companion $VERSION" \
-              --notes "ci-companion.ehpk, built by the release-ehpk workflow from the target commit of this release. It has not been submitted to Even Hub: upload it by hand (PUBLISHING.md) and publish this draft once the portal accepts it."
+              --notes "ci-companion.ehpk ($digest), built by the release-ehpk workflow from commit $GITHUB_SHA. It has not been submitted to Even Hub: upload it by hand (PUBLISHING.md) and publish this draft once the portal accepts it."
+            outcome="Created a draft with ci-companion.ehpk ($digest, commit $GITHUB_SHA)."
           else
-            # Title and notes on an existing draft stay as someone wrote them.
-            gh release upload "$tag" ci-companion.ehpk --clobber
-            gh release edit "$tag" --tag "$tag" --target "$GITHUB_SHA"
+            read -r _ old_target old_digest <<< "$found"
+            if [ "$old_digest" = "$digest" ] && [ "$REPLACE_ASSET" != "true" ]; then
+              outcome="The draft already holds this file ($digest), so nothing was changed. Its target stays $old_target; this run built $GITHUB_SHA."
+            else
+              if [ "$old_digest" != "none" ] && [ "$REPLACE_ASSET" != "true" ]; then
+                fail "The $tag draft holds a different ci-companion.ehpk ($old_digest, target $old_target) from this build ($digest). Nothing was changed. If the old file is not in Even Hub review, run again with replace_asset=true."
+              fi
+              # Written before any change, so the old values outlive a failure.
+              echo "Before this run the $tag draft had file $old_digest and target $old_target." >> "$GITHUB_STEP_SUMMARY"
+              # Target first, put back if the upload fails: the draft's file and
+              # target must not come from different builds.
+              gh release edit "$tag" --tag "$tag" --target "$GITHUB_SHA"
+              if ! gh release upload "$tag" ci-companion.ehpk --clobber; then
+                gh release edit "$tag" --tag "$tag" --target "$old_target"
+                fail "The upload failed and the target is back at $old_target. Check which file the draft has."
+              fi
+              # The title and the notes someone wrote stay; the change is added.
+              {
+                gh release view "$tag" --json body --jq .body
+                printf '\nci-companion.ehpk is now %s, built from commit %s (before: file %s, target %s).\n' \
+                  "$digest" "$GITHUB_SHA" "$old_digest" "$old_target"
+              } > notes.md
+              gh release edit "$tag" --tag "$tag" --notes-file notes.md
+              outcome="Attached ci-companion.ehpk ($digest, commit $GITHUB_SHA)."
+            fi
           fi
 
           url="$(gh release view "$tag" --json url --jq .url)"
-          echo "::notice title=Draft release::$tag is a draft with ci-companion.ehpk attached: $url"
-          echo "Attached ci-companion.ehpk to the draft release [$tag]($url). Nothing is public yet." >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Draft release::$outcome $url"
+          echo "$outcome Draft release: [$tag]($url). Nothing is public yet." >> "$GITHUB_STEP_SUMMARY"

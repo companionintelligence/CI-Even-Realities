@@ -6,6 +6,7 @@
 #
 #   ruby .github/tests/release_workflows_test.rb
 
+require 'digest'
 require 'json'
 require 'open3'
 require 'tmpdir'
@@ -16,6 +17,8 @@ WORKFLOWS = File.join(ROOT, '.github', 'workflows')
 BUILT = 'a' * 40 # the commit the run under test builds
 OTHER = 'b' * 40
 PACKAGE = "EHPK package of this run\n"
+BUILT_DIGEST = "sha256:#{Digest::SHA256.hexdigest(PACKAGE)}"
+OLD_DIGEST = "sha256:#{'d' * 64}"
 
 # Answers the gh calls of the draft step from fixture files and records them.
 FAKE_GH = <<~'GH'
@@ -89,6 +92,14 @@ def release(draft:, tag: 'v0.5.3', target: OTHER, assets: [])
   { 'tag_name' => tag, 'draft' => draft, 'target_commitish' => target, 'assets' => assets }
 end
 
+def ehpk(digest)
+  { 'name' => 'ci-companion.ehpk', 'digest' => digest }
+end
+
+def target_of(call)
+  call.include?('--target') ? call[call.index('--target') + 1] : nil
+end
+
 def tag_ref(type, sha, tag: 'v0.5.3')
   { 'ref' => "refs/tags/#{tag}", 'object' => { 'type' => type, 'sha' => sha } }
 end
@@ -149,7 +160,21 @@ def created(run)
   check(run.writes.map { |c| c[1] } == ['create'], "expected one create, got #{run.writes}")
   args = run.writes.first
   check(%w[--draft --prerelease].all? { |f| args.include?(f) }, "not a draft pre-release: #{args}")
-  check(args[args.index('--target') + 1] == BUILT, "wrong target: #{args}")
+  check(target_of(args) == BUILT, "wrong target: #{args}")
+  notes = args[args.index('--notes') + 1]
+  check(notes.include?(BUILT) && notes.include?(BUILT_DIGEST), "notes lack commit or digest: #{notes}")
+end
+
+# The target moved, then the file went up, then the change was added to the notes.
+def attached(run, before:)
+  check(run.ok, "expected success:\n#{run.output}")
+  check(run.writes.map { |c| c[1] } == %w[edit upload edit], "got #{run.writes}")
+  check(target_of(run.writes[0]) == BUILT, "wrong target: #{run.writes[0]}")
+  check(run.writes[1].include?('--clobber'), "no --clobber: #{run.writes[1]}")
+  check(run.summary.include?(before), "summary lacks '#{before}':\n#{run.summary}")
+  body = run.new_body.to_s
+  check(body.start_with?("Notes someone wrote.\n"), "notes lost:\n#{body}")
+  check([BUILT, BUILT_DIGEST].all? { |v| body.include?(v) }, "notes lack the new values:\n#{body}")
 end
 
 # --- every workflow ---
@@ -194,10 +219,56 @@ test 'draft: attaches only from main or the tag of the version' do
   end
 end
 
-test 'draft: updates the file and target of an existing draft' do
-  run = run_draft(releases: [release(draft: true)])
+test 'release-ehpk: replacing is opt-in' do
+  input = triggers(workflow('release-ehpk.yml')).dig('workflow_dispatch', 'inputs', 'replace_asset')
+  check(input.values_at('type', 'default') == ['boolean', false], "got #{input}")
+  env = steps('release-ehpk.yml', 'draft-release').find { |s| s['env'] }.fetch('env')
+  check(env['REPLACE_ASSET'] == '${{ inputs.replace_asset }}', "got #{env['REPLACE_ASSET'].inspect}")
+end
+
+test 'draft: attaches to a draft that has no .ehpk yet' do
+  other = { 'name' => 'notes.txt', 'digest' => OLD_DIGEST }
+  run = run_draft(releases: [release(draft: true, target: 'main', assets: [other])])
+  attached(run, before: 'file none and target main')
+end
+
+test 'draft: leaves a draft that already holds this file' do
+  run = run_draft(releases: [release(draft: true, assets: [ehpk(BUILT_DIGEST)])])
   check(run.ok, "expected success:\n#{run.output}")
-  check(run.writes.map { |c| c[1] } == %w[upload edit], "got #{run.writes}")
+  check(run.writes.empty?, "expected no release change, got #{run.writes}")
+  check(run.summary.include?("already holds this file") && run.summary.include?("stays #{OTHER}"), run.summary)
+end
+
+test 'draft: will not replace a different .ehpk unless asked' do
+  run = run_draft(releases: [release(draft: true, assets: [ehpk(OLD_DIGEST)])])
+  refused(run, /different ci-companion\.ehpk \(#{OLD_DIGEST}, target #{OTHER}\)/)
+  refused(run, /replace_asset=true/)
+  refused(run_draft(releases: [release(draft: true, assets: [ehpk(nil)])]), /\(unknown, target/)
+  refused(run_draft(releases: [release(draft: true, assets: [ehpk(OLD_DIGEST)])],
+                    env: { 'REPLACE_ASSET' => 'false' }), /different/)
+end
+
+test 'draft: replaces the .ehpk when asked and records the old values' do
+  run = run_draft(releases: [release(draft: true, assets: [ehpk(OLD_DIGEST)])],
+                  env: { 'REPLACE_ASSET' => 'true' })
+  attached(run, before: "file #{OLD_DIGEST} and target #{OTHER}")
+  check(run.new_body.include?("(before: file #{OLD_DIGEST}, target #{OTHER})"), run.new_body)
+end
+
+test 'draft: replace_asset also moves the target under an identical file' do
+  run = run_draft(releases: [release(draft: true, assets: [ehpk(BUILT_DIGEST)])],
+                  env: { 'REPLACE_ASSET' => 'true' })
+  attached(run, before: "target #{OTHER}")
+end
+
+test 'draft: puts the target back when the upload fails' do
+  run = run_draft(releases: [release(draft: true, assets: [ehpk(OLD_DIGEST)])],
+                  env: { 'REPLACE_ASSET' => 'true', 'FAKE_GH_FAIL' => 'release upload' })
+  check(!run.ok, "expected the step to fail:\n#{run.said}")
+  check(run.writes.map { |c| c[1] } == %w[edit upload edit], "got #{run.writes}")
+  check(target_of(run.writes.last) == OTHER, "target not restored: #{run.writes.last}")
+  check(run.new_body.nil?, "notes changed after a failed upload")
+  check(run.summary.include?("file #{OLD_DIGEST} and target #{OTHER}"), run.summary)
 end
 
 test 'draft: refuses a published version' do

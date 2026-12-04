@@ -15,9 +15,11 @@ via its own `package.json` / Docker tag.
   written (`evenhub pack` exits 0 even then). The new dispatch-only
   `release-ehpk.yml` runs the release checks and packs the same file; it is a dry
   run unless `attach_to_draft_release=true`, which attaches the file to a draft
-  GitHub release `v<app.json version>`. It never publishes a release or uploads
-  to Even Hub. No new repository secrets. The README's `evenhub-cli publish`
-  instruction was removed: the CLI has no such command.
+  GitHub release `v<app.json version>`, only from `main` or that tag, and
+  replaces a different file there only with `replace_asset=true`. It never
+  publishes a release or uploads to Even Hub. No new repository secrets. The
+  README's `evenhub-cli publish` instruction was removed: the CLI has no such
+  command.
 - **`er-connect` rebuilt as a real Vite + React app** on the canonical
   `@companionintelligence/ui` component kit and `@companionintelligence/tokens`
   (real CI phthalo/sage palette and logo mark, instead of hand-approximated

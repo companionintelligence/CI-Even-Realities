@@ -95,7 +95,12 @@ gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities 
 ```
 
 Attaching works only from `main` or from the tag `v<app.json version>`; a dry
-run works from any branch.
+run works from any branch. If the draft already holds a different `.ehpk`, the
+run stops. Add `-f replace_asset=true` to replace it; the run summary and the
+draft notes keep the old digest and target.
+
+**Do not attach again while a version is in Even Hub review.** The draft must
+keep the file you submitted and the commit it was built from.
 
 Download `ci-companion.ehpk` from the draft release (or, after a dry run,
 `gh run download <run-id> --repo companionintelligence/CI-Even-Realities --name ci-companion-ehpk`)
@@ -357,7 +362,10 @@ curl -o webview.png http://localhost:9898/api/screenshot/webview
 | New backend kind / SSE event / settings option | Minor (`0.2.0` → `0.3.0`) |
 | Permission set changes, breaking config migration | Major (`0.2.0` → `1.0.0`) — review burden goes up |
 
-Tag releases in git as `v<version>` after the portal accepts the build:
+After the portal accepts a build, publish the draft release if the release
+workflow made one ([step 8](#8-after-the-portal-accepts-it)); publishing creates
+the `v<version>` tag. Tag by hand only when there is no draft, on the commit the
+uploaded file was built from:
 
 ```bash
 git tag v0.2.0 -m "CI Companion 0.2.0 — pluggable agent-hub backends"
