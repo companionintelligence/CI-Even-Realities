@@ -25,7 +25,7 @@ Complete guide for setting up a local development environment for `ci-even-reali
 |---|---|---|
 | Node.js | 18 LTS | Also installs `npm` |
 | npm | 9+ | Bundled with Node 18 |
-| Even Hub CLI | latest | Publishing to Even Hub portal |
+| Even Hub CLI | latest | Packing the `.ehpk`, login, QR dev mode |
 | Even Hub Simulator | latest | Local UI testing without glasses |
 | Even Hub mobile app | latest | Pairing with physical G2 / R1 hardware |
 | Even G2 / R1 glasses | — | Optional for most dev work |
@@ -51,7 +51,7 @@ npm --version    # e.g. 10.5.0
 > **Windows**: omit `sudo`.
 
 ```bash
-# Even Hub CLI — used to publish apps to the Even Hub portal
+# Even Hub CLI (`evenhub`) — login, pack and QR dev mode; it cannot upload an app
 sudo npm install -g @evenrealities/evenhub-cli
 
 # Even Hub Simulator — desktop simulator for the Even Hub mobile app
@@ -64,7 +64,7 @@ sudo npm install -g vite@latest
 Verify:
 
 ```bash
-evenhub-cli --version
+evenhub --version
 evenhub-simulator --help
 vite --version
 ```
@@ -163,12 +163,13 @@ TypeScript is configured with strict mode + `noUnusedLocals` + `noUnusedParamete
 
 ### Publish to Even Hub portal
 
+The CLI has no publish command. Build the package, then upload it by hand:
+
 ```bash
-npm run build
-evenhub-cli publish dist/
+npm run pack:ehpk   # builds dist/ and writes ci-companion.ehpk
 ```
 
-Or upload `dist/` manually at the [Even Hub developer console](https://hub.evenrealities.com/hub) (needs an Even Realities developer login).
+Upload `ci-companion.ehpk` (not `dist/`) in the [Even Hub developer console](https://hub.evenrealities.com/hub) (needs an Even Realities developer login). [`PUBLISHING.md`](../PUBLISHING.md) is the full runbook.
 
 ---
 

@@ -18,8 +18,8 @@ via its own `package.json` / Docker tag.
   GitHub release `v<app.json version>`, only from `main` or that tag, and
   replaces a different file there only with `replace_asset=true`. It never
   publishes a release or uploads to Even Hub. No new repository secrets. The
-  README's `evenhub-cli publish` instruction was removed: the CLI has no such
-  command.
+  `evenhub-cli publish` instructions in the README, `docs/dev-setup.md` and the
+  resources notes were replaced: the CLI (`evenhub`) has no publish command.
 - **`er-connect` rebuilt as a real Vite + React app** on the canonical
   `@companionintelligence/ui` component kit and `@companionintelligence/tokens`
   (real CI phthalo/sage palette and logo mark, instead of hand-approximated
