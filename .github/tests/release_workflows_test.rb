@@ -206,6 +206,13 @@ test 'release-ehpk: attaching is opt-in' do
   check(job['permissions'] == { 'contents' => 'write' }, "permissions: #{job['permissions']}")
 end
 
+test 'release-ehpk: only the draft job takes the release lock' do
+  wf = workflow('release-ehpk.yml')
+  check(wf['concurrency'].nil? && wf.dig('jobs', 'pack', 'concurrency').nil?, 'dry runs share the lock')
+  lock = wf.dig('jobs', 'draft-release', 'concurrency')
+  check(lock == { 'group' => 'release-ehpk-draft', 'cancel-in-progress' => false }, "got #{lock.inspect}")
+end
+
 test 'draft: creates a draft pre-release at the built commit' do
   created(run_draft)
 end

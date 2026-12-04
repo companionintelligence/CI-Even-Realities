@@ -31,11 +31,6 @@ on:
         type: boolean
         default: false
 
-# One at a time, so two runs cannot both create a draft for the same version.
-concurrency:
-  group: release-ehpk
-  cancel-in-progress: false
-
 jobs:
   pack:
     name: Check and pack
@@ -121,6 +116,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # create or update a draft release
+    # One at a time, so two runs cannot both create a draft for the same
+    # version. Only here: a dry run touches no release, and in a shared group a
+    # queued dry run would cancel a queued attach run.
+    concurrency:
+      group: release-ehpk-draft
+      cancel-in-progress: false
 
     steps:
       - name: Download .ehpk
