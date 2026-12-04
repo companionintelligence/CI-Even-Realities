@@ -70,12 +70,33 @@ if in doubt, continue and let the portal validate).
 ### 6. Build the package
 
 ```bash
+rm -f ci-companion.ehpk
 npm run pack:ehpk
 ls -lh ci-companion.ehpk      # ~165 KB for 0.5.2; gitignored on purpose
 open -R ci-companion.ehpk     # reveal it in Finder
 ```
 
 `ci-companion.ehpk` is a binary with an `EHPK` magic header, not a zip.
+`evenhub pack` exits 0 even when it rejects `app.json` or cannot pack, so go by
+whether the file is there, not by the exit code.
+
+#### Or let GitHub build it
+
+[`release-ehpk.yml`](.github/workflows/release-ehpk.yml) runs the step 3 checks
+and this step on a GitHub-hosted runner. It needs no repository secrets.
+
+```bash
+# Dry run (the default): the .ehpk is a workflow artifact, no release is touched
+gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main
+
+# Also attach it to a draft release v<app.json version> (bump the version first)
+gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main \
+  -f attach_to_draft_release=true
+```
+
+Download `ci-companion.ehpk` from the draft release (or, after a dry run,
+`gh run download <run-id> --repo companionintelligence/CI-Even-Realities --name ci-companion-ehpk`)
+and carry on with step 7. `ci.yml` uploads the same artifact on every run.
 
 ### 7. Upload (you)
 
@@ -94,6 +115,11 @@ existing notes, not a fresh walkthrough of the portal — expect small wording
 differences.)
 
 ### 8. After the portal accepts it
+
+If the release workflow made a draft, publish that draft (GitHub → Releases →
+the draft → **Publish release**); publishing creates the tag at the commit the
+file was built from. The draft is marked pre-release; untick that if this one
+should show as a full release. Otherwise tag by hand:
 
 ```bash
 git tag v0.5.2 -m "CI Companion 0.5.2"

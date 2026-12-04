@@ -11,12 +11,12 @@ kept current by hand alongside the workflows themselves.
 
 ## Why every workflow needs a manual dispatch
 
-All three workflows below trigger on `workflow_dispatch` only. None of them
+All four workflows below trigger on `workflow_dispatch` only. None of them
 run automatically on `git push` or on opening a pull request. If you just
 pushed a commit or opened a PR and don't see a check appear, that's
 expected — dispatch it yourself with one of the commands below.
 
-## The three workflows
+## The four workflows
 
 ```mermaid
 flowchart TD
@@ -24,22 +24,27 @@ flowchart TD
         t1["gh workflow run ci.yml"]
         t2["gh workflow run style-canon-lint.yml"]
         t3["gh workflow run deploy-er-connect.yml"]
+        t4["gh workflow run release-ehpk.yml"]
     end
 
-    t1 --> ciJob["Typecheck, Lint & Test<br/>(ci-glasses-app)"]
+    t1 --> ciJob["Typecheck, Lint, Test & Pack<br/>(ci-glasses-app)"]
     t1 --> hubJob["agent-hub —<br/>Typecheck & Test"]
     t2 --> canonJob["style-canon-lint<br/>(ci-lint-canon)"]
     t3 --> deployJob["Publish er-connect/<br/>to Cloudflare"]
+    t4 --> packJob["Check and pack<br/>ci-companion.ehpk"]
 
-    ciJob --> greenCi(["pass / fail"])
+    ciJob --> greenCi(["pass / fail<br/>+ .ehpk artifact"])
     hubJob --> greenHub(["pass / fail"])
     canonJob --> greenCanon(["pass / fail"])
     deployJob --> live(["er.ci.computer<br/>updated"])
+    packJob --> dry([".ehpk artifact<br/>(default: dry run)"])
+    packJob -- "attach_to_draft_release=true" --> draft(["draft GitHub release<br/>with the .ehpk"])
 ```
 
 | Workflow file | Jobs | What it checks / does | Needs |
 |---|---|---|---|
-| `ci.yml` | `ci` (ci-glasses-app), `agent-hub` | `npm run typecheck`, `npm run lint` (ci-glasses-app only), `npm test` for both packages | `ci-glasses-app`'s job needs `NODE_AUTH_TOKEN` (uses the workflow's own `secrets.GITHUB_TOKEN`) to install the private `@companionintelligence/*` packages from `npm.pkg.github.com`. `agent-hub` has no private deps and needs nothing extra. |
+| `ci.yml` | `ci` (ci-glasses-app), `agent-hub` | `npm run typecheck`, `npm run lint` (ci-glasses-app only), `npm test` for both packages; then `npm run pack:ehpk` and uploads `ci-companion.ehpk` as the `ci-companion-ehpk` artifact (kept 7 days) | `ci-glasses-app`'s job needs `NODE_AUTH_TOKEN` (uses the workflow's own `secrets.GITHUB_TOKEN`) to install the private `@companionintelligence/*` packages from `npm.pkg.github.com`. `agent-hub` has no private deps and needs nothing extra. |
+| `release-ehpk.yml` | `pack`, `draft-release` | Typecheck, lint, canon lint, tests, then packs and uploads the same artifact. By default that is all (a dry run). With `attach_to_draft_release=true`, `draft-release` also attaches the file to a **draft** release `v<version in app.json>`, creating it (as a pre-release) if there is none, or replacing the file on an existing draft. It refuses a version that is already published, or an existing tag that is not the built commit. It never publishes and never uploads to Even Hub (see [`PUBLISHING.md`](../PUBLISHING.md)) | No repository secrets to add: only the workflow's own `secrets.GITHUB_TOKEN` (`packages: read` for the install, `contents: write` in `draft-release` alone). |
 | `style-canon-lint.yml` | `style-canon-lint` | Runs `ci-lint-canon` (from `@companionintelligence/config`) against `ci-glasses-app` to check the CI-Common design-token canon is followed | Same `NODE_AUTH_TOKEN` requirement as `ci.yml`, for the same reason. |
 | `deploy-er-connect.yml` | `deploy` | `npm ci` + `npm run build` (er-connect is a real Vite + React app), then publishes `dist/` via plain `wrangler deploy` — it's a Cloudflare Worker with static assets (config in `er-connect/wrangler.jsonc`), not a classic Pages project; `wrangler pages deploy` doesn't work against it | `NODE_AUTH_TOKEN` (the workflow's own `secrets.GITHUB_TOKEN`, same as `ci.yml`) to install `@companionintelligence/ui`/`tokens` from `npm.pkg.github.com`. `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repo secrets — **not yet configured** as of this writing, so this workflow can't redeploy yet even though the site itself is already live at `er.ci.computer` (deployed locally). See [`er-connect/README.md`](../er-connect/README.md). |
 
@@ -55,7 +60,7 @@ gh auth login
 Then, from anywhere (no need to `cd` into the repo first):
 
 ```bash
-# Run the main typecheck/lint/test suite (both packages)
+# Run the main typecheck/lint/test suite (both packages) and pack the .ehpk
 gh workflow run ci.yml --repo companionintelligence/CI-Even-Realities --ref main
 
 # Run the design-token canon lint
@@ -63,6 +68,16 @@ gh workflow run style-canon-lint.yml --repo companionintelligence/CI-Even-Realit
 
 # Deploy er-connect to Cloudflare (needs the repo secrets above first)
 gh workflow run deploy-er-connect.yml --repo companionintelligence/CI-Even-Realities --ref main
+
+# Release build, dry run: checks and the .ehpk artifact, no release touched
+gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main
+
+# Release build, and attach the .ehpk to a draft GitHub release
+gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main \
+  -f attach_to_draft_release=true
+
+# Fetch the .ehpk from a finished run (ci.yml or release-ehpk.yml)
+gh run download <run-id> --repo companionintelligence/CI-Even-Realities --name ci-companion-ehpk
 ```
 
 `--ref` matters: a workflow file only dispatchable on the branch it exists
@@ -86,6 +101,7 @@ pushing:
 cd ci-glasses-app
 NODE_AUTH_TOKEN=<your-github-pat> npm install
 npm run typecheck && npm run lint && npm test
+rm -f ci-companion.ehpk && npm run pack:ehpk && ls -l ci-companion.ehpk  # evenhub pack exits 0 even when it fails
 
 # agent-hub (no private deps, no token needed)
 cd ../agent-hub

@@ -216,14 +216,18 @@ Or configure the **AI Backend** card manually:
 ### 5 — Build for production / Even Hub upload
 
 ```bash
-npm run build   # outputs dist/
+npm run pack:ehpk   # builds dist/ and writes ci-companion.ehpk
 ```
 
-Upload `dist/` to the Even Hub portal or use the CLI:
+Upload `ci-companion.ehpk` by hand in the Even Hub developer console: the Even
+Hub CLI has no publish command. [`PUBLISHING.md`](PUBLISHING.md) is the runbook.
 
-```bash
-evenhub-cli publish dist/
-```
+GitHub can build the same file: `ci.yml` uploads it as a workflow artifact, and
+[`release-ehpk.yml`](.github/workflows/release-ehpk.yml) can also attach it to a
+draft GitHub release when asked ([`docs/ci-pipeline.md`](docs/ci-pipeline.md)).
+Neither needs a repository secret. Only the er.ci.computer deploy does:
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+([`er-connect/README.md`](er-connect/README.md#or-via-github-actions)).
 
 ---
 
