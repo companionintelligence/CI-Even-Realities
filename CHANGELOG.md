@@ -20,6 +20,7 @@ via its own `package.json` / Docker tag.
   publishes a release or uploads to Even Hub. No new repository secrets. The
   `evenhub-cli publish` instructions in the README, `docs/dev-setup.md` and the
   resources notes were replaced: the CLI (`evenhub`) has no publish command.
+  The documented global install is pinned to the locked 0.1.13.
 - **`er-connect` rebuilt as a real Vite + React app** on the canonical
   `@companionintelligence/ui` component kit and `@companionintelligence/tokens`
   (real CI phthalo/sage palette and logo mark, instead of hand-approximated

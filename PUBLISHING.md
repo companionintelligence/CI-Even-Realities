@@ -8,8 +8,10 @@ End-to-end guide for shipping `ci-glasses-app` to the Even Hub portal. The compa
 
 Everything runs on your Mac, in Terminal. Steps marked **(you)** need your Even
 Realities account or the portal UI and cannot be done by a script or an agent.
-`evenhub-cli` has `login`, `init`, `pack` and `qr` — **no `publish`** — so the
-upload is always a manual step in the portal.
+The locked `evenhub-cli` (0.1.13) has `login`, `init`, `pack` and `qr` — **no
+upload or `publish` command** — so in this runbook the upload is a manual step in
+the portal. Releases from 0.2.0 add `create` and `upload`; this runbook has not
+been tried with them, and public review and publishing stay in the portal.
 
 **Prerequisites:** Node 20.19+ (what CI uses), `gh` logged in (`gh auth status`) —
 `@companionintelligence/*` packages come from the private GitHub Packages

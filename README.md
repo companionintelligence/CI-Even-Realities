@@ -162,7 +162,7 @@ See [`docs/architecture.md`](docs/architecture.md) for the full deep-dive. The h
 | Tool | Install command |
 |---|---|
 | Node.js ≥ 18 | [nodejs.org](https://nodejs.org/) |
-| Even Hub CLI | `sudo npm install -g @evenrealities/evenhub-cli` |
+| Even Hub CLI (the locked version) | `sudo npm install -g @evenrealities/evenhub-cli@0.1.13` |
 | Even Hub Simulator | `sudo npm install -g @evenrealities/evenhub-simulator` |
 | Vite (global, optional) | `sudo npm install -g vite@latest` |
 
@@ -219,8 +219,9 @@ Or configure the **AI Backend** card manually:
 npm run pack:ehpk   # builds dist/ and writes ci-companion.ehpk
 ```
 
-Upload `ci-companion.ehpk` by hand in the Even Hub developer console: the Even
-Hub CLI has no publish command. [`PUBLISHING.md`](PUBLISHING.md) is the runbook.
+Upload `ci-companion.ehpk` by hand in the Even Hub developer console: the locked
+Even Hub CLI (0.1.13) has no upload or publish command.
+[`PUBLISHING.md`](PUBLISHING.md) is the runbook.
 
 GitHub can build the same file: `ci.yml` uploads it as a workflow artifact, and
 [`release-ehpk.yml`](.github/workflows/release-ehpk.yml) can also attach it to a

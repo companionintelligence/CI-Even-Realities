@@ -25,7 +25,7 @@ Complete guide for setting up a local development environment for `ci-even-reali
 |---|---|---|
 | Node.js | 18 LTS | Also installs `npm` |
 | npm | 9+ | Bundled with Node 18 |
-| Even Hub CLI | latest | Packing the `.ehpk`, login, QR dev mode |
+| Even Hub CLI | 0.1.13 (the locked version) | Packing the `.ehpk`, login, QR dev mode |
 | Even Hub Simulator | latest | Local UI testing without glasses |
 | Even Hub mobile app | latest | Pairing with physical G2 / R1 hardware |
 | Even G2 / R1 glasses | — | Optional for most dev work |
@@ -51,8 +51,10 @@ npm --version    # e.g. 10.5.0
 > **Windows**: omit `sudo`.
 
 ```bash
-# Even Hub CLI (`evenhub`) — login, pack and QR dev mode; it cannot upload an app
-sudo npm install -g @evenrealities/evenhub-cli
+# Even Hub CLI (`evenhub`) — login, pack and QR dev mode. Pinned to 0.1.13, the
+# version ci-glasses-app locks, which cannot upload an app. Releases from 0.2.0
+# add `create` and `upload`; this runbook has not been tried with them.
+sudo npm install -g @evenrealities/evenhub-cli@0.1.13
 
 # Even Hub Simulator — desktop simulator for the Even Hub mobile app
 sudo npm install -g @evenrealities/evenhub-simulator
@@ -163,7 +165,7 @@ TypeScript is configured with strict mode + `noUnusedLocals` + `noUnusedParamete
 
 ### Publish to Even Hub portal
 
-The CLI has no publish command. Build the package, then upload it by hand:
+The locked CLI (0.1.13) has no upload or publish command. Build the package, then upload it by hand:
 
 ```bash
 npm run pack:ehpk   # builds dist/ and writes ci-companion.ehpk
