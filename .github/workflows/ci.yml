@@ -15,6 +15,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  workflows:
+    name: Release workflows — Test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the release and deploy workflows
+        run: ruby .github/tests/release_workflows_test.rb
+
   ci:
     name: Typecheck, Lint & Test
     runs-on: ubuntu-latest
