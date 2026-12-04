@@ -126,7 +126,7 @@ cd ../agent-hub
 npm install
 npm run typecheck && npm test
 
-# er-connect (same private packages as ci-glasses-app)
+# er-connect (private @companionintelligence packages too, so it needs the same token)
 cd ../er-connect
 NODE_AUTH_TOKEN=<your-github-pat> npm install
 npm run typecheck && npm run build
