@@ -13,6 +13,9 @@ name: Release .ehpk
 # with replace_asset=true. Do not attach again while a version is in Even Hub
 # review.
 #
+# The repository is public, so any signed-in GitHub user can download the
+# ci-companion-ehpk artifact of any run. Only the release stays a draft.
+#
 #   gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main
 #   gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main \
 #     -f attach_to_draft_release=true
@@ -104,7 +107,7 @@ jobs:
       - name: Say why nothing was released
         if: ${{ !inputs.attach_to_draft_release }}
         run: |
-          why="Dry run: attach_to_draft_release was off, so no GitHub release was created or changed. The package is the ci-companion-ehpk artifact of this run."
+          why="Dry run: attach_to_draft_release was off, so no GitHub release was created or changed. The package is the ci-companion-ehpk artifact of this run. This repository is public, so any signed-in GitHub user can download it."
           echo "::notice title=Dry run::$why"
           echo "- $why" >> "$GITHUB_STEP_SUMMARY"
 
@@ -211,4 +214,8 @@ jobs:
 
           url="$(gh release view "$tag" --json url --jq .url)"
           echo "::notice title=Draft release::$outcome $url"
-          echo "$outcome Draft release: [$tag]($url). Nothing is public yet." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "$outcome Draft release: [$tag]($url)."
+            echo
+            echo "The release is still a draft. This repository is public, so this run's ci-companion-ehpk artifact can be downloaded by any signed-in GitHub user."
+          } >> "$GITHUB_STEP_SUMMARY"

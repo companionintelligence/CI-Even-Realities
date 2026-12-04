@@ -206,6 +206,20 @@ test 'release-ehpk: attaching is opt-in' do
   check(job['permissions'] == { 'contents' => 'write' }, "permissions: #{job['permissions']}")
 end
 
+test 'release-ehpk: says the artifact of a run can be downloaded' do
+  Dir.mktmpdir do |dir|
+    summary = File.join(dir, 'summary.md')
+    body = script('release-ehpk.yml', 'pack', 'Say why nothing was released')
+    output, status = bash(body, { 'GITHUB_STEP_SUMMARY' => summary }, dir)
+    check(status.success?, output)
+    check(File.read(summary).include?('any signed-in GitHub user can download it'), File.read(summary))
+  end
+  [run_draft, run_draft(releases: [release(draft: true, assets: [ehpk(BUILT_DIGEST)])])].each do |run|
+    check(run.summary.include?('The release is still a draft. This repository is public'), run.summary)
+    check(run.summary.include?('artifact can be downloaded by any signed-in GitHub user'), run.summary)
+  end
+end
+
 test 'release-ehpk: only the draft job takes the release lock' do
   wf = workflow('release-ehpk.yml')
   check(wf['concurrency'].nil? && wf.dig('jobs', 'pack', 'concurrency').nil?, 'dry runs share the lock')

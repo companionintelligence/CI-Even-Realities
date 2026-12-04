@@ -104,7 +104,8 @@ keep the file you submitted and the commit it was built from.
 
 Download `ci-companion.ehpk` from the draft release (or, after a dry run,
 `gh run download <run-id> --repo companionintelligence/CI-Even-Realities --name ci-companion-ehpk`)
-and carry on with step 7. `ci.yml` uploads the same artifact on every run.
+and carry on with step 7. `ci.yml` uploads the same artifact on every run. The
+repository is public, so any signed-in GitHub user can download these artifacts.
 
 ### 7. Upload (you)
 

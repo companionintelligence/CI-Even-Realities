@@ -50,6 +50,10 @@ flowchart TD
 | `style-canon-lint.yml` | `style-canon-lint` | Runs `ci-lint-canon` (from `@companionintelligence/config`) against `ci-glasses-app` to check the CI-Common design-token canon is followed | Same `NODE_AUTH_TOKEN` requirement as `ci.yml`, for the same reason. |
 | `deploy-er-connect.yml` | `deploy` | `npm ci` + `npm run build` (er-connect is a real Vite + React app), then publishes `dist/` via plain `wrangler deploy` — it's a Cloudflare Worker with static assets (config in `er-connect/wrangler.jsonc`), not a classic Pages project; `wrangler pages deploy` doesn't work against it | `NODE_AUTH_TOKEN` (the workflow's own `secrets.GITHUB_TOKEN`, same as `ci.yml`) to install `@companionintelligence/ui`/`tokens` from `npm.pkg.github.com`. `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repo secrets — **not yet configured** as of this writing, so this workflow can't redeploy yet even though the site itself is already live at `er.ci.computer` (deployed locally). See [`er-connect/README.md`](../er-connect/README.md). |
 
+This repository is public: any signed-in GitHub user can download the
+`ci-companion-ehpk` artifact of a `ci.yml` or `release-ehpk.yml` run, dry runs
+included. Only the release stays a draft.
+
 ## Commands (macOS)
 
 Install the GitHub CLI once if you don't have it:
