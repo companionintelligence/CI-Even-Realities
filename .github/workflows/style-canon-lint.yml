@@ -13,6 +13,9 @@ concurrency:
 jobs:
   style-canon-lint:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read # npm ci pulls the private @companionintelligence/* packages
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

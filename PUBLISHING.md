@@ -8,8 +8,10 @@ End-to-end guide for shipping `ci-glasses-app` to the Even Hub portal. The compa
 
 Everything runs on your Mac, in Terminal. Steps marked **(you)** need your Even
 Realities account or the portal UI and cannot be done by a script or an agent.
-`evenhub-cli` has `login`, `init`, `pack` and `qr` — **no `publish`** — so the
-upload is always a manual step in the portal.
+The locked `evenhub-cli` (0.1.13) has `login`, `init`, `pack` and `qr` — **no
+upload or `publish` command** — so in this runbook the upload is a manual step in
+the portal. Releases from 0.2.0 add `create` and `upload`; this runbook has not
+been tried with them, and public review and publishing stay in the portal.
 
 **Prerequisites:** Node 20.19+ (what CI uses), `gh` logged in (`gh auth status`) —
 `@companionintelligence/*` packages come from the private GitHub Packages
@@ -70,12 +72,42 @@ if in doubt, continue and let the portal validate).
 ### 6. Build the package
 
 ```bash
+rm -f ci-companion.ehpk
 npm run pack:ehpk
 ls -lh ci-companion.ehpk      # ~165 KB for 0.5.2; gitignored on purpose
 open -R ci-companion.ehpk     # reveal it in Finder
 ```
 
 `ci-companion.ehpk` is a binary with an `EHPK` magic header, not a zip.
+`evenhub pack` exits 0 even when it rejects `app.json` or cannot pack, so go by
+whether the file is there, not by the exit code.
+
+#### Or let GitHub build it
+
+[`release-ehpk.yml`](.github/workflows/release-ehpk.yml) runs the step 3 checks
+and this step on a GitHub-hosted runner. It needs no repository secrets.
+
+```bash
+# Dry run (the default): the .ehpk is a workflow artifact, no release is touched
+gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main
+
+# Also attach it to a draft release v<app.json version> (bump the version first)
+gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main \
+  -f attach_to_draft_release=true
+```
+
+Attaching works only from `main` or from the tag `v<app.json version>`; a dry
+run works from any branch. If the draft already holds a different `.ehpk`, the
+run stops. Add `-f replace_asset=true` to replace it; the run summary and the
+draft notes keep the old digest and target.
+
+**Do not attach again while a version is in Even Hub review.** The draft must
+keep the file you submitted and the commit it was built from.
+
+Download `ci-companion.ehpk` from the draft release (or, after a dry run,
+`gh run download <run-id> --repo companionintelligence/CI-Even-Realities --name ci-companion-ehpk`)
+and carry on with step 7. `ci.yml` uploads the same artifact on every run. The
+repository is public, so any signed-in GitHub user can download these artifacts.
 
 ### 7. Upload (you)
 
@@ -94,6 +126,11 @@ existing notes, not a fresh walkthrough of the portal — expect small wording
 differences.)
 
 ### 8. After the portal accepts it
+
+If the release workflow made a draft, publish that draft (GitHub → Releases →
+the draft → **Publish release**); publishing creates the tag at the commit the
+file was built from. The draft is marked pre-release; untick that if this one
+should show as a full release. Otherwise tag by hand:
 
 ```bash
 git tag v0.5.2 -m "CI Companion 0.5.2"
@@ -316,7 +353,7 @@ curl -o webview.png http://localhost:9898/api/screenshot/webview
 
 **Note on networking**: with simulator 0.7.3 the Tauri webview reaches the host's `localhost` fine (verified streaming through `http://localhost:8787`), so `baseUrl=http://localhost:8787` works. If a future simulator build blocks loopback, use your machine's LAN IP (`192.168.x.y:8787`) instead — the hub binds loopback only by default, so that also needs `HUB_BIND=0.0.0.0` + `HUB_TOKEN`. The agent-hub sends permissive CORS headers so the webview's preflight passes.
 
-**Support URL:** <https://ci.computer/support> (the GitHub repository is private, so it is not a usable support link)
+**Support URL:** <https://ci.computer/support>
 
 ---
 
@@ -328,7 +365,10 @@ curl -o webview.png http://localhost:9898/api/screenshot/webview
 | New backend kind / SSE event / settings option | Minor (`0.2.0` → `0.3.0`) |
 | Permission set changes, breaking config migration | Major (`0.2.0` → `1.0.0`) — review burden goes up |
 
-Tag releases in git as `v<version>` after the portal accepts the build:
+After the portal accepts a build, publish the draft release if the release
+workflow made one ([step 8](#8-after-the-portal-accepts-it)); publishing creates
+the `v<version>` tag. Tag by hand only when there is no draft, on the commit the
+uploaded file was built from:
 
 ```bash
 git tag v0.2.0 -m "CI Companion 0.2.0 — pluggable agent-hub backends"

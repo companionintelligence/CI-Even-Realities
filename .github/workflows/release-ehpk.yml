@@ -1,0 +1,221 @@
+name: Release .ehpk
+
+# Builds ci-companion.ehpk, the package that gets uploaded to Even Hub. Dispatch
+# only, like the other workflows (see docs/CI.md).
+#
+# A plain dispatch is a dry run: it checks the app, packs it and uploads the
+# .ehpk as a workflow artifact. With attach_to_draft_release=true it also puts
+# that file on a DRAFT GitHub release v<version in ci-glasses-app/app.json>,
+# creating the draft if there is none. It attaches only from main or from the
+# tag v<version>, never publishes a release, refuses a version that is already
+# published, and never uploads to Even Hub: evenhub-cli has no publish command
+# (see PUBLISHING.md). A different .ehpk already on the draft is replaced only
+# with replace_asset=true. Do not attach again while a version is in Even Hub
+# review.
+#
+# The repository is public, so any signed-in GitHub user can download the
+# ci-companion-ehpk artifact of any run. Only the release stays a draft.
+#
+#   gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main
+#   gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main \
+#     -f attach_to_draft_release=true
+#
+# There are no repository secrets to add: npm ci and the release both use the
+# run's own GITHUB_TOKEN.
+on:
+  workflow_dispatch:
+    inputs:
+      attach_to_draft_release:
+        description: Attach the .ehpk to a draft GitHub release (unticked = dry run)
+        type: boolean
+        default: false
+      replace_asset:
+        description: Replace a different .ehpk on that draft (never while it is in Even Hub review)
+        type: boolean
+        default: false
+
+jobs:
+  pack:
+    name: Check and pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read # npm ci pulls the private @companionintelligence/* packages
+    defaults:
+      run:
+        working-directory: ci-glasses-app
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.0'
+          cache: 'npm'
+          cache-dependency-path: ci-glasses-app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Style canon lint
+        run: npm run lint:canon
+
+      - name: Unit tests
+        run: npm test
+
+      # `evenhub pack` exits 0 even when it rejects app.json or cannot pack, so
+      # the file itself is what proves this step worked.
+      - name: Pack .ehpk
+        id: pack
+        run: |
+          rm -f ci-companion.ehpk
+          npm run pack:ehpk
+          if [ ! -s ci-companion.ehpk ] || [ "$(head -c 4 ci-companion.ehpk)" != "EHPK" ]; then
+            echo "::error title=No .ehpk::evenhub pack did not write a package. Its message is above."
+            exit 1
+          fi
+          version="$(node -p "require('./app.json').version")"
+          digest="$(sha256sum ci-companion.ehpk | cut -d' ' -f1)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          {
+            echo "### ci-companion.ehpk $version"
+            echo
+            echo "- Built from \`$GITHUB_REF_NAME\` at \`$GITHUB_SHA\`"
+            echo "- sha256 \`$digest\`"
+            echo "- Even Hub: not uploaded. That is a manual step in the portal (PUBLISHING.md)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload .ehpk
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-companion-ehpk
+          path: ci-glasses-app/ci-companion.ehpk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Say why nothing was released
+        if: ${{ !inputs.attach_to_draft_release }}
+        run: |
+          why="Dry run: attach_to_draft_release was off, so no GitHub release was created or changed. The package is the ci-companion-ehpk artifact of this run. This repository is public, so any signed-in GitHub user can download it."
+          echo "::notice title=Dry run::$why"
+          echo "- $why" >> "$GITHUB_STEP_SUMMARY"
+
+  # A separate job, so the write token never meets npm install scripts.
+  draft-release:
+    name: Attach to a draft release
+    needs: pack
+    if: inputs.attach_to_draft_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create or update a draft release
+    # One at a time, so two runs cannot both create a draft for the same
+    # version. Only here: a dry run touches no release, and in a shared group a
+    # queued dry run would cancel a queued attach run.
+    concurrency:
+      group: release-ehpk-draft
+      cancel-in-progress: false
+
+    steps:
+      - name: Download .ehpk
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-companion-ehpk
+
+      - name: Create or update the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.pack.outputs.version }}
+          REPLACE_ASSET: ${{ inputs.replace_asset }}
+        run: |
+          fail() { echo "::error title=Not attached::$1"; exit 1; }
+
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "The version in app.json is not x.y.z."
+          tag="v$VERSION"
+
+          # Publishing a draft tags the commit it targets, so only main or the
+          # version's own tag may feed one.
+          case "$GITHUB_REF" in
+            refs/heads/main | "refs/tags/$tag") ;;
+            *) fail "Attach only from main or $tag, not $GITHUB_REF." ;;
+          esac
+
+          # One line per release with this tag: draft (true or false), target,
+          # and the digest of its ci-companion.ehpk ("none" without that file,
+          # "unknown" without a digest). Drafts are only listed to a token that
+          # can write.
+          found="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\") | [.draft, .target_commitish,
+              ([.assets[] | select(.name == \"ci-companion.ehpk\") | .digest // \"unknown\"]
+                | first // \"none\")] | @tsv")"
+          case "$found" in
+            false* | *$'\n'false*) fail "$tag is already published. Bump the version in ci-glasses-app/app.json." ;;
+            *$'\n'*) fail "There is more than one draft for $tag. Delete all but one, then run again." ;;
+          esac
+
+          # Publishing a draft whose tag already exists leaves the tag where it
+          # is, so an existing tag must already be the commit that was built.
+          ref="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object | .type + \" \" + .sha")"
+          if [ -n "$ref" ]; then
+            read -r type commit <<< "$ref"
+            if [ "$type" = "tag" ]; then
+              commit="$(gh api "repos/$GH_REPO/git/tags/$commit" --jq .object.sha)"
+            fi
+            [ "$commit" = "$GITHUB_SHA" ] ||
+              fail "Tag $tag is at $commit, but this run built $GITHUB_SHA. Run it with --ref $tag, or bump the version."
+          fi
+
+          digest="sha256:$(sha256sum ci-companion.ehpk | cut -d' ' -f1)"
+          if [ -z "$found" ]; then
+            gh release create "$tag" ci-companion.ehpk \
+              --draft --prerelease --target "$GITHUB_SHA" \
+              --title "CI Companion $VERSION" \
+              --notes "ci-companion.ehpk ($digest), built by the release-ehpk workflow from commit $GITHUB_SHA. It has not been submitted to Even Hub: upload it by hand (PUBLISHING.md) and publish this draft once the portal accepts it."
+            outcome="Created a draft with ci-companion.ehpk ($digest, commit $GITHUB_SHA)."
+          else
+            read -r _ old_target old_digest <<< "$found"
+            if [ "$old_digest" = "$digest" ] && [ "$REPLACE_ASSET" != "true" ]; then
+              outcome="The draft already holds this file ($digest), so nothing was changed. Its target stays $old_target; this run built $GITHUB_SHA."
+            else
+              if [ "$old_digest" != "none" ] && [ "$REPLACE_ASSET" != "true" ]; then
+                fail "The $tag draft holds a different ci-companion.ehpk ($old_digest, target $old_target) from this build ($digest). Nothing was changed. If the old file is not in Even Hub review, run again with replace_asset=true."
+              fi
+              # Written before any change, so the old values outlive a failure.
+              echo "Before this run the $tag draft had file $old_digest and target $old_target." >> "$GITHUB_STEP_SUMMARY"
+              # Target first, put back if the upload fails: the draft's file and
+              # target must not come from different builds.
+              gh release edit "$tag" --tag "$tag" --target "$GITHUB_SHA"
+              if ! gh release upload "$tag" ci-companion.ehpk --clobber; then
+                gh release edit "$tag" --tag "$tag" --target "$old_target"
+                fail "The upload failed and the target is back at $old_target. Check which file the draft has."
+              fi
+              # The title and the notes someone wrote stay; the change is added.
+              {
+                gh release view "$tag" --json body --jq .body
+                printf '\nci-companion.ehpk is now %s, built from commit %s (before: file %s, target %s).\n' \
+                  "$digest" "$GITHUB_SHA" "$old_digest" "$old_target"
+              } > notes.md
+              gh release edit "$tag" --tag "$tag" --notes-file notes.md
+              outcome="Attached ci-companion.ehpk ($digest, commit $GITHUB_SHA)."
+            fi
+          fi
+
+          url="$(gh release view "$tag" --json url --jq .url)"
+          echo "::notice title=Draft release::$outcome $url"
+          {
+            echo "$outcome Draft release: [$tag]($url)."
+            echo
+            echo "The release is still a draft. This repository is public, so this run's ci-companion-ehpk artifact can be downloaded by any signed-in GitHub user."
+          } >> "$GITHUB_STEP_SUMMARY"

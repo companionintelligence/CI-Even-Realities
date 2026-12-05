@@ -64,7 +64,7 @@ Key packages:
 | Package | Description |
 |---|---|
 | `@evenrealities/even_hub_sdk` | Official Even Hub SDK |
-| `@evenrealities/evenhub-cli` | CLI for publishing Even Hub apps |
+| `@evenrealities/evenhub-cli` | The `evenhub` CLI. The locked 0.1.13 does login, init, pack and QR dev mode; releases from 0.2.0 add `create` and `upload` (not tried here) |
 | `@evenrealities/evenhub-simulator` | Desktop simulator for Even Hub apps |
 | `@jappyjan/even-better-sdk` | Community SDK wrapper |
 
@@ -173,12 +173,13 @@ WSS is preferred for a voice assistant where you want to stream partial transcri
 
 ### App packaging and network permissions
 
-Even Hub apps are packaged as `.ehpk` bundles using the `evenhub-cli`:
+Even Hub apps are packaged as `.ehpk` bundles using the `evenhub` CLI (package `@evenrealities/evenhub-cli`):
 
 ```bash
-evenhub-cli pack          # produces app.ehpk
-evenhub-cli publish       # packs + uploads to the portal
+evenhub pack app.json dist --output ci-companion.ehpk   # in ci-glasses-app: npm run pack:ehpk
 ```
+
+The locked 0.1.13 has no upload or publish command: upload the `.ehpk` by hand in the developer console. Releases from 0.2.0 add `create` and `upload`, which have not been tried here; public review and publishing stay in the portal. See [`PUBLISHING.md`](../PUBLISHING.md).
 
 Add `*.ehpk` to `.gitignore` — it is a build artifact, not source.
 

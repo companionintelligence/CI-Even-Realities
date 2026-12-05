@@ -1,7 +1,10 @@
 name: Deploy er-connect (Cloudflare Workers static assets)
 
-# Gated like ci.yml — see docs/CI.md. Dispatch manually:
+# Gated like ci.yml — see docs/CI.md. Dispatch only, and a plain dispatch is a
+# dry run that builds and checks er-connect/ and deploys nothing:
 #   gh workflow run deploy-er-connect.yml --repo companionintelligence/CI-Even-Realities --ref main
+#   gh workflow run deploy-er-connect.yml --repo companionintelligence/CI-Even-Realities --ref main \
+#     -f dry_run=false
 #
 # ci-er-connect is a Worker with static assets (er-connect/wrangler.jsonc),
 # not a classic Cloudflare Pages project — `wrangler pages deploy` will fail
@@ -11,42 +14,34 @@ name: Deploy er-connect (Cloudflare Workers static assets)
 # app now (@companionintelligence/ui), so it needs an install + build step
 # before wrangler can see anything in dist/.
 #
-# Needs two repo secrets, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (see
-# er-connect/README.md). The first step fails fast, with that message, when they
-# are missing. wrangler 4 is required: the assets-only wrangler.jsonc has no
-# `main`, which wrangler 3.x (what wrangler-action installs by default) rejects
-# with "Missing entry-point".
+# Only the deploy job sees the Cloudflare credentials. It runs in the
+# er-connect-production environment: create that first, restrict it to main, and
+# keep CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID there as environment
+# secrets, not repository secrets (er-connect/README.md, Deploy). A run that
+# names a missing environment creates it with no restrictions.
+#
+# wrangler 4 is required: the assets-only wrangler.jsonc has no `main`, which
+# wrangler 3.x (what wrangler-action installs by default) rejects with "Missing
+# entry-point". Current wrangler 4 releases need Node 22.
 on:
   workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+    inputs:
+      dry_run:
+        description: Build and check only, deploy nothing (untick to deploy)
+        type: boolean
+        default: true
 
 jobs:
-  deploy:
-    name: Build and publish er-connect/ to Cloudflare
+  build:
+    name: Build and check er-connect/
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: read
+      packages: read # npm ci pulls the private @companionintelligence/* packages
     defaults:
       run:
         working-directory: er-connect
     steps:
-      # Runs before checkout, so er-connect/ does not exist yet: override the job's
-      # default working directory or bash cannot even start.
-      - name: Check Cloudflare credentials
-        working-directory: .
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::error title=Cloudflare secrets missing::Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID under Settings > Secrets and variables > Actions (see er-connect/README.md, Deploy). Until then, redeploy locally: cd er-connect && npm run build && npx wrangler deploy"
-            exit 1
-          fi
-
       - uses: actions/checkout@v4
 
       - name: Set up Node.js
@@ -69,19 +64,84 @@ jobs:
         env:
           GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
 
+      # Exactly what gets deployed: the wrangler config and the built files.
+      - name: Assemble the deploy bundle
+        working-directory: .
+        run: |
+          mkdir er-connect-site
+          cp -R er-connect/wrangler.jsonc er-connect/dist er-connect-site/
+
+      - name: Set up Node.js for wrangler
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check the bundle with wrangler (no credentials)
+        working-directory: er-connect-site
+        run: npx --yes wrangler@4 deploy --dry-run
+
+      - name: Upload the deploy bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: er-connect-site
+          path: er-connect-site
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Say why nothing was deployed
+        if: ${{ inputs.dry_run }}
+        run: |
+          why="Dry run: dry_run was on (the default), so nothing was deployed to er.ci.computer and no Cloudflare credential was used. The checked build is the er-connect-site artifact of this run. To deploy, run from main with -f dry_run=false."
+          echo "::notice title=Dry run::$why"
+          echo "- $why" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Publish er-connect/ to Cloudflare
+    needs: build
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    environment: er-connect-production
+    permissions: {} # no repository access: it only takes this run's bundle
+    # One deploy at a time, never cancelled half way. On this job only, so a dry
+    # run cannot cancel a deploy.
+    concurrency:
+      group: deploy-er-connect
+      cancel-in-progress: false
+
+    steps:
+      - name: Check Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error title=Cloudflare secrets missing::Nothing was deployed. Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as secrets of the er-connect-production environment (see er-connect/README.md, Deploy). Until then, redeploy locally: cd er-connect && npm run build && npx wrangler deploy"
+            exit 1
+          fi
+
+      - name: Download the deploy bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: er-connect-site
+          path: er-connect-site
+
+      - name: Set up Node.js for wrangler
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Publish to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: '4'
-          workingDirectory: er-connect
+          workingDirectory: er-connect-site
           command: deploy
 
       # A green deploy is not proof the site changed (this one sat stale for a
       # while). Fetch the live page and assert the cross-links are in it.
       - name: Verify the live site
-        working-directory: .
         run: |
           for attempt in 1 2 3 4 5 6; do
             html="$(curl -fsSL --max-time 20 https://er.ci.computer/ || true)"

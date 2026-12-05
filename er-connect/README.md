@@ -145,21 +145,39 @@ curl -sI https://er.ci.computer/robots.txt | head -1                         # H
 ### Or via GitHub Actions
 
 [`deploy-er-connect.yml`](../.github/workflows/deploy-er-connect.yml) installs,
-builds, and runs the same `wrangler deploy` from CI, manually triggered:
+builds and checks the site (`npm run build`, then `wrangler deploy --dry-run`),
+and deploys only when asked:
 
 ```bash
+# Dry run (the default): build and check, deploy nothing, no Cloudflare credentials
 gh workflow run deploy-er-connect.yml --repo companionintelligence/CI-Even-Realities --ref main
+
+# Deploy
+gh workflow run deploy-er-connect.yml --repo companionintelligence/CI-Even-Realities --ref main \
+  -f dry_run=false
 ```
 
-Needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set as repo secrets
-(Settings → Secrets and variables → Actions): the token from My Profile →
-API Tokens → **Create Token** → "Edit Cloudflare Workers" template, scoped
-to the account that owns `ci.computer`; the account ID from the dashboard
-sidebar under Workers & Pages → Overview. `NODE_AUTH_TOKEN` for the private
-registry install comes from the workflow's own `secrets.GITHUB_TOKEN` — no
-extra secret needed for that part. The workflow pins `wranglerVersion: '4'`,
-fails fast with a clear message when the two secrets are missing, and ends by
-fetching the live site to prove the new build is served.
+**Set up once, before the first deploy** (repository admin):
+
+1. Settings → Environments → **New environment**: `er-connect-production`.
+2. Under **Deployment branches and tags**, choose **Selected branches and tags**
+   and add the branch `main`.
+3. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` there as
+   **environment secrets**. Do not add them as repository secrets, and delete
+   any such copies: a workflow on any branch can read a repository secret.
+
+Do this before the first deploy: a run that names a missing environment creates
+it with no restrictions. The branch rule does not keep the token from someone
+who can push to `main`; protecting `main`, or required reviewers on the
+environment, does that.
+
+The token comes from My Profile → API Tokens → **Create Token** → "Edit
+Cloudflare Workers" template, scoped to the account that owns `ci.computer`;
+the account ID from the dashboard sidebar under Workers & Pages → Overview.
+`NODE_AUTH_TOKEN` for the private registry install comes from the workflow's own
+`secrets.GITHUB_TOKEN`, so no extra secret is needed for that. The workflow pins
+`wranglerVersion: '4'`, fails with a clear message when either secret is
+missing, and ends by fetching the live site to prove the new build is served.
 
 ### Give a future Claude session Cloudflare access instead
 

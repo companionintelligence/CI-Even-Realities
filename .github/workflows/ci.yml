@@ -15,6 +15,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  workflows:
+    name: Release workflows — Test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the release and deploy workflows
+        run: ruby .github/tests/release_workflows_test.rb
+
   ci:
     name: Typecheck, Lint & Test
     runs-on: ubuntu-latest
@@ -48,6 +60,26 @@ jobs:
 
       - name: Unit tests
         run: npm test
+
+      # `evenhub pack` exits 0 even when it rejects app.json or cannot pack, so
+      # the file itself is what proves this step worked.
+      - name: Pack .ehpk
+        run: |
+          rm -f ci-companion.ehpk
+          npm run pack:ehpk
+          if [ ! -s ci-companion.ehpk ] || [ "$(head -c 4 ci-companion.ehpk)" != "EHPK" ]; then
+            echo "::error title=No .ehpk::evenhub pack did not write a package. Its message is above."
+            exit 1
+          fi
+          sha256sum ci-companion.ehpk
+
+      - name: Upload .ehpk
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-companion-ehpk
+          path: ci-glasses-app/ci-companion.ehpk
+          if-no-files-found: error
+          retention-days: 7
 
   agent-hub:
     name: agent-hub — Typecheck & Test
