@@ -44,6 +44,7 @@ export class ChatView {
   private onMicStart?: OnMicStartCallback;
   private onMicStop?: OnMicStopCallback;
   private onQuickAction?: OnQuickActionCallback;
+  private recording = false;
 
   constructor(
     private container: HTMLElement,
@@ -77,14 +78,14 @@ export class ChatView {
 
     this.micBtn = document.createElement('button');
     this.micBtn.className = 'mic-btn';
-    this.micBtn.title = 'Tap to record (or long-press the G2 touchbar)';
+    this.micBtn.title = 'Tap to record from the phone microphone';
     this.micBtn.setAttribute('aria-label', 'Start voice recording');
     this.micBtn.innerHTML = micSvg('idle');
 
     this.hintEl = document.createElement('div');
     this.hintEl.className = 'chat-hint';
     this.hintEl.textContent =
-      'Tap the mic, or long-press the G2 left touchbar to record from the glasses.';
+      'Tap the mic for the phone microphone, or long-press the G2 touchbar for the glasses microphone.';
 
     controls.appendChild(this.micBtn);
     controls.appendChild(this.hintEl);
@@ -95,10 +96,6 @@ export class ChatView {
     this.container.appendChild(this.el);
 
     this.bindMicButton();
-  }
-
-  setMicCapture(_micCapture: unknown): void {
-    // Reserved for future direct mic capture binding from the chat view.
   }
 
   onMicStarted(cb: OnMicStartCallback): void { this.onMicStart = cb; }
@@ -159,6 +156,7 @@ export class ChatView {
   }
 
   setMicState(state: 'idle' | 'recording'): void {
+    this.recording = state === 'recording';
     this.micBtn.classList.toggle('mic-btn--recording', state === 'recording');
     this.micBtn.innerHTML = micSvg(state);
     this.micBtn.setAttribute(
@@ -177,16 +175,12 @@ export class ChatView {
   hide(): void { this.el.style.display = 'none'; }
 
   private bindMicButton(): void {
-    let recording = false;
-
     this.micBtn.addEventListener('click', () => {
-      if (!recording) {
-        recording = true;
+      if (!this.recording) {
         this.setMicState('recording');
         this.statusBar.setStatus('recording');
         this.onMicStart?.();
       } else {
-        recording = false;
         this.setMicState('idle');
         this.onMicStop?.();
       }

@@ -12,7 +12,7 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 |---|---|
 | **App name** | CI Companion |
 | **Package id** | `com.companionintelligence.ciglasses` |
-| **Version** | `0.5.3` |
+| **Version** | `0.5.4` |
 | **Categories** | Productivity · Developer Tools |
 | **Supported languages** | English (`en`) |
 | **Support URL** | <https://ci.computer/support> |
@@ -21,12 +21,13 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 ## Short name / tagline
 
 - **Short name:** CI Companion
-- **Tagline:** Talk to your Companion — sign in with Companion Intelligence and reach any AI on your CI-Hub from your G2 glasses.
+- **Tagline:** Your Companion AI on Even G2
 
 ## Description
 
 > CI Companion turns your Even Realities G2 into a voice-driven front-end for the
-> AI agent of your choice. Long-press the G2 touchbar to ask a question, watch the
+> AI agent of your choice. Long-press the G2 touchbar or tap the phone microphone
+> button to ask a question, then watch the
 > answer stream onto the MicroLED display, and approve agent permission prompts
 > with a double-tap (a single tap denies).
 >
@@ -53,10 +54,11 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 | Permission | Justification |
 |---|---|
 | `g2-microphone` | Capture voice queries from the G2 glasses for speech-to-text transcription. |
+| `phone-microphone` | Capture voice queries when you tap the phone microphone button. |
 | `network` | Sign in with Companion Intelligence (CI-Portal OIDC) and send transcribed prompts to your configured AI backend (CI-Hub Ollama/Hermes/OpenClaw, agent-hub on LAN, OpenAI, or any OpenAI-compatible URL) and stream the response. |
 
-Optional Web Speech mode uses the phone's speech-recognition provider, which
-may process audio on its servers. The [app privacy disclosure](privacy.md)
+Both microphone paths use the Even Hub SDK and send the captured audio to the
+configured Whisper-compatible backend. The [app privacy disclosure](privacy.md)
 explains this and the configured backend and Memory data flows.
 
 ## Icon assets (`ci-glasses-app/assets/icons/`)
@@ -67,8 +69,10 @@ explains this and the configured backend and Memory data flows.
 
 ## Screenshots (`ci-glasses-app/assets/screenshots/`)
 
-Recaptured for 0.5.2 on the Companion teal-navy surface and reused for 0.5.3;
-the phone screens shown here have not changed (see [`../PUBLISHING.md`](../PUBLISHING.md#how-the-screenshots-were-captured) for how).
+The current screenshots were captured for 0.5.2. The phone hint and Speech-to-Text
+settings change in 0.5.4, so recapture `01`, `03`, and `06` from the packaged
+candidate before review. The other frames also need a final visual comparison
+with that candidate (see [`../PUBLISHING.md`](../PUBLISHING.md#how-the-screenshots-were-captured)).
 
 | File | What it shows |
 |---|---|
@@ -79,7 +83,17 @@ the phone screens shown here have not changed (see [`../PUBLISHING.md`](../PUBLI
 | `05-hud-stream.png` | Streamed answer paginated on the HUD |
 | `06-chat-with-response.png` | Full webview after a streamed answer, with glasses preview |
 
-## Release notes — 0.5.3
+## Release notes — 0.5.4
+
+- The phone microphone button now captures from the phone through Even Hub;
+  long-press on G2 still captures from the glasses. Both use the configured
+  Whisper-compatible backend.
+- Removed the Web Speech choice because it started phone recognition only after
+  discarding a G2 recording.
+- Declared phone microphone permission. Both mics, G2 replies and optional
+  spoken output after phone lock still require packaged beta testing.
+
+## Release notes — 0.5.3 (previous)
 
 - Fixed microphone cleanup after a failed stop or cancellation.
 - Isolated development backend overrides from saved API keys and Portal sign-in tokens.

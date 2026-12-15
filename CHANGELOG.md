@@ -8,6 +8,16 @@ via its own `package.json` / Docker tag.
 
 ## Unreleased
 
+### 0.5.4 candidate
+
+- The phone mic button now requests Even Hub's phone PCM source; G2 long-press
+  still requests the glasses source. Both recorded streams use the configured
+  Whisper-compatible endpoint. The manifest declares `phone-microphone`.
+- Removed the Web Speech setting and retired saved `webspeech` selections; that
+  route ignored the captured G2 recording and started a second phone session.
+- Packaged beta testing on a phone and G2, including lock/unlock behavior, is
+  required before Even Hub review.
+
 ### Added
 
 - **The `.ehpk` is built on GitHub.** `ci.yml` now packs `ci-companion.ehpk`

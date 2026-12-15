@@ -127,13 +127,17 @@ version. If the portal asks for foreground and background icon layers, prepare
 and verify those assets before submitting. (Button and menu labels here are
 from existing notes, not a fresh walkthrough of the portal.)
 
-Before requesting public review, complete Even Hub's on-device beta checks:
+Before requesting public review, complete [Even Hub's packaged Beta Testing](https://hub.evenrealities.com/docs/test)
+on the actual phone and G2. QR Local Testing does not establish locked-phone behavior:
 lock and unlock the phone for five minutes, relaunch after another Even Hub app,
-exercise microphone capture and cancellation, prompt approval and denial, and
+exercise both microphones and cancellation, verify reply text on the G2 and
+optional spoken output through the phone after unlock and while locked,
+prompt approval and denial, cancel the root exit confirmation and confirm
+G2 microphone capture plus HUD text updates still work, and
 verify that a double-tap on the root page shows the Even Hub system exit
 confirmation. Confirm the listing screenshots against the submitted package.
 Record the tested phone, G2 firmware, Even Hub version, package digest, and
-results. No G2 beta run has been recorded for 0.5.3; public review submission
+results. No G2 beta run has been recorded for 0.5.4; public review submission
 must wait for this evidence and publisher account sign-in. See the
 [Even Hub submission guidelines](https://hub.evenrealities.com/docs/ship/app-submission).
 
@@ -145,7 +149,7 @@ file was built from. The draft is marked pre-release; untick that if this one
 should show as a full release. Otherwise tag by hand:
 
 ```bash
-git tag v0.5.3 -m "CI Companion 0.5.3"
+git tag v0.5.4 -m "CI Companion 0.5.4"
 git push --tags
 ```
 
@@ -170,16 +174,18 @@ git push --tags
 - [ ] `npm test` passes
 - [ ] `npm run typecheck` clean
 - [ ] `npm run build` produces `dist/` with `index.html`, JS, CSS
-- [ ] `app.json` version bumped (semver) — currently `0.5.3`
+- [ ] `app.json` version bumped (semver) — currently `0.5.4`
 - [ ] Backend URL field in Settings defaults to a sensible value (today: `http://localhost:8080`)
 - [ ] `permissions.network.whitelist` is `["*"]` so users can point at their own hub / Ollama / OpenAI URLs **and reach CI-Portal for OIDC sign-in**
 - [ ] "Sign in with Companion Intelligence" (CI-Portal OIDC) reaches the configured issuer; signed-out API-key mode still works
 - [ ] CI-Hub quick-connect fills a valid Ollama/Hermes/OpenClaw backend from a Hub base URL
 - [ ] Manually smoke-tested in the Even Hub simulator against at least one live backend (recommend Ollama)
-- [x] Store-listing screenshots recaptured on the current brand (0.5.2 set — see "Screenshots" below)
+- [ ] Recapture phone screenshots `01`, `03`, and `06` for the 0.5.4 mic UI and compare the other frames with the packaged candidate
 - [ ] Privacy policy URL and all portal listing fields accepted by the publisher portal
 - [ ] Root double-tap shows Even Hub's system exit confirmation on G2; active permission prompt still approves
-- [ ] 0.5.3 beta checks and screenshot review recorded with package digest and device details
+- [ ] 0.5.4 packaged beta checks and screenshot review recorded with package digest, phone, G2 firmware and Even Hub version
+- [ ] On packaged beta, verify G2 and phone mic capture, G2 reply display and optional phone TTS after phone lock/unlock and another app relaunch; QR local testing is not evidence for locked-phone behavior
+- [ ] After canceling the root exit confirmation, verify G2 mic reopens and both HUD text and image updates still work
 
 ---
 
@@ -192,12 +198,13 @@ The portal validates `app.json` against a fixed schema. The current file is:
   "package_id": "com.companionintelligence.ciglasses",
   "edition": "202601",
   "name": "CI Companion",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "min_app_version": "2.2.10",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
   "permissions": [
     { "name": "g2-microphone", "desc": "Capture voice queries from the G2 glasses for STT." },
+    { "name": "phone-microphone", "desc": "Capture voice queries when you tap the phone microphone button." },
     { "name": "network", "desc": "Sign in with Companion Intelligence (CI-Portal OIDC) and send prompts to your configured AI backend …", "whitelist": ["*"] }
   ],
   "supported_languages": ["en"]
@@ -219,7 +226,7 @@ The portal validates `app.json` against a fixed schema. The current file is:
 | `permissions[].whitelist` | Network only. URL prefixes; `["*"]` allows any origin (user-configurable backend). |
 | `supported_languages` | ISO codes. We only ship English right now. |
 
-If you add a new permission (say `phone-microphone` for a fallback STT path), bump the version and re-pack.
+The phone button uses the declared `phone-microphone` permission through the Even Hub SDK; the G2 touchbar uses `g2-microphone`. Re-pack after changing either permission.
 
 ---
 

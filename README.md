@@ -144,11 +144,10 @@ See [`docs/architecture.md`](docs/architecture.md) for the full deep-dive. The h
 | Chat Completions | `src/ai/ChatCompletions.ts` | `/v1/chat/completions`, client-side history |
 | Responses API | `src/ai/ResponsesApi.ts` | `/v1/responses`, server-side context |
 | SSE parser | `src/ai/StreamParser.ts` | Parses `text/event-stream` chunks |
-| Audio capture | `src/audio/MicCapture.ts` | WebAudio mic recording via Even Hub SDK |
+| Audio capture | `src/audio/MicCapture.ts` | Even Hub PCM from G2 or phone microphone, selected by input |
 | LC3 decode | `src/audio/LC3Decoder.ts` | Converts G2 BLE audio frames to PCM/WAV |
 | TTS | `src/audio/TTSPlayer.ts` | Web Speech TTS playback through phone speaker |
 | Whisper STT | `src/stt/WhisperSTT.ts` | `/v1/audio/transcriptions` (Whisper-compatible) |
-| Web Speech STT | `src/stt/WebSpeechSTT.ts` | Browser Web Speech API (fallback) |
 | Glasses renderer | `src/glasses/GlassesRenderer.ts` | Word-wrap + paginate text for 488 px display |
 | Settings | `src/config/Settings.ts` | `localStorage`-persisted `BackendConfig` |
 | UI | `src/ui/` | `ChatView`, `SettingsView`, `StatusBar`, CSS |
@@ -210,7 +209,7 @@ Or configure the **AI Backend** card manually:
 | API Key | `ci-local-key` | Bearer token (ignored once you sign in with OIDC) |
 | Model | `ci-companion` | Model name forwarded to the backend |
 | API Mode | `auto` | `auto` probes the server; or force `completions` / `responses` |
-| STT Provider | `whisper` | `whisper` (server-side) or `webspeech` (browser) |
+| Speech-to-text | Whisper-compatible backend | G2 touchbar records from glasses; phone button records from phone; both POST to `/v1/audio/transcriptions` |
 | TTS | off | Speaks responses through phone speaker |
 
 ### 5 — Build for production / Even Hub upload
@@ -236,13 +235,13 @@ Neither needs a repository secret. Only a real er.ci.computer deploy needs
 ## Voice pipeline
 
 ```
-1. Long-press G2 touchbar  →  MicCapture.startCapture()
-2. Release                  →  MicCapture.stopCapture()  →  ArrayBuffer (WAV)
+1. Long-press G2 touchbar or tap phone mic → MicCapture.startCapture() with selected source
+2. Release G2 touchbar or tap phone mic again → MicCapture.stopCapture() → WAV
 3. WhisperSTT.transcribe()  →  POST /v1/audio/transcriptions
 4. ApiAdapter.sendMessage() →  POST /v1/chat/completions  OR  /v1/responses
 5. SSE stream               →  GlassesRenderer.displayStreaming()
 6. Ring tap                 →  nextPage() / prevPage()
-7. Ring double-tap          →  clearHistory()
+7. Root double-tap          →  Even Hub exit confirmation (approves an active prompt instead)
 ```
 
 See [`docs/architecture.md`](docs/architecture.md) for sequence diagrams and the full flow.
@@ -350,7 +349,6 @@ ci-even-realities/
         │   └── GlassesRenderer.ts
         ├── stt/
         │   ├── STTEngine.ts
-        │   ├── WebSpeechSTT.ts
         │   └── WhisperSTT.ts
         └── ui/
             ├── ChatView.ts

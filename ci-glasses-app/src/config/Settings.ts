@@ -6,7 +6,6 @@
  */
 
 export type ApiMode = 'completions' | 'responses' | 'auto';
-export type STTProvider = 'whisper' | 'webspeech';
 
 /**
  * How the app authenticates to its backend.
@@ -61,8 +60,6 @@ export interface BackendConfig {
   streaming: boolean;
   /** Responses API: server-side conversation context */
   storeContext: boolean;
-  /** STT provider */
-  sttProvider: STTProvider;
   /** Enable TTS audio output via phone speaker */
   ttsEnabled: boolean;
   /**
@@ -117,7 +114,6 @@ const DEFAULT_CONFIG: BackendConfig = {
     "You are a personal companion assistant. Respond concisely — answers will be displayed on smart glasses.",
   streaming: true,
   storeContext: true,
-  sttProvider: 'whisper',
   ttsEnabled: false,
   maxHistoryMessages: 20,
 
@@ -167,7 +163,11 @@ export class Settings {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        return { ...DEFAULT_CONFIG, ...JSON.parse(raw) } as BackendConfig;
+        const saved = JSON.parse(raw) as Record<string, unknown>;
+        // Older packages offered Web Speech, which ignored captured G2 audio.
+        // Retire that setting while preserving the user's backend and account.
+        delete saved.sttProvider;
+        return { ...DEFAULT_CONFIG, ...saved } as BackendConfig;
       }
     } catch {
       // Ignore parse errors — fall back to defaults

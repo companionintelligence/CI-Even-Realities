@@ -1,16 +1,61 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AudioInputSource } from '@evenrealities/even_hub_sdk';
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
 import { MicCapture } from '../MicCapture.ts';
 
-function fixture() {
+type HubEvent = Parameters<Parameters<EvenAppBridge['onEvenHubEvent']>[0]>[0];
+
+function fixture(source: AudioInputSource = AudioInputSource.Glasses) {
   const unsubscribe = vi.fn();
   const audioControl = vi.fn(async () => true);
-  const onEvenHubEvent = vi.fn(() => unsubscribe);
-  const mic = new MicCapture({ audioControl, onEvenHubEvent } as unknown as EvenAppBridge);
-  return { mic, audioControl, unsubscribe };
+  let listener: ((event: HubEvent) => void) | undefined;
+  const onEvenHubEvent = vi.fn((cb: (event: HubEvent) => void) => {
+    listener = cb;
+    return unsubscribe;
+  });
+  const mic = new MicCapture(
+    { audioControl, onEvenHubEvent } as unknown as EvenAppBridge,
+    source
+  );
+  const emitAudio = (eventSource: AudioInputSource, bytes: number[]) =>
+    listener?.({ audioEvent: {
+      source: eventSource,
+      audioPcm: new Uint8Array(bytes),
+    } } as HubEvent);
+  return { mic, audioControl, unsubscribe, emitAudio };
 }
 
+describe('MicCapture source routing', () => {
+  it('records phone PCM only when the phone source is selected', async () => {
+    const { mic, audioControl, emitAudio } = fixture(AudioInputSource.Phone);
+    await mic.startCapture();
+    expect(audioControl).toHaveBeenCalledWith(true, AudioInputSource.Phone);
+    emitAudio(AudioInputSource.Glasses, [9, 9]);
+    emitAudio(AudioInputSource.Phone, [1, 2, 3, 4]);
+    const wav = new Uint8Array(await mic.stopCapture());
+    expect(Array.from(wav.slice(44))).toEqual([1, 2, 3, 4]);
+    expect(audioControl).toHaveBeenLastCalledWith(false);
+  });
+
+  it('keeps the G2 source as the default', async () => {
+    const { mic, audioControl, emitAudio } = fixture();
+    await mic.startCapture();
+    expect(audioControl).toHaveBeenCalledWith(true, AudioInputSource.Glasses);
+    emitAudio(AudioInputSource.Phone, [9, 9]);
+    emitAudio(AudioInputSource.Glasses, [5, 6]);
+    const wav = new Uint8Array(await mic.stopCapture());
+    expect(Array.from(wav.slice(44))).toEqual([5, 6]);
+  });
+});
+
 describe('MicCapture cleanup', () => {
+  it('removes its listener if microphone opening fails', async () => {
+    const { mic, audioControl, unsubscribe } = fixture(AudioInputSource.Phone);
+    audioControl.mockRejectedValueOnce(new Error('phone permission denied'));
+    await expect(mic.startCapture()).rejects.toThrow('phone permission denied');
+    expect(mic.getState()).toBe('idle');
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
   it('clears state and listener when stopping the microphone rejects', async () => {
     const { mic, audioControl, unsubscribe } = fixture();
     await mic.startCapture();
