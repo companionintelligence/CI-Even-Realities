@@ -132,7 +132,8 @@ on the actual phone and G2. QR Local Testing does not establish locked-phone beh
 lock and unlock the phone for five minutes, relaunch after another Even Hub app,
 exercise both microphones and cancellation, verify reply text on the G2 and
 optional spoken output through the phone after unlock and while locked,
-prompt approval and denial, and
+prompt approval and denial, cancel the root exit confirmation and confirm
+G2 microphone capture plus HUD text updates still work, and
 verify that a double-tap on the root page shows the Even Hub system exit
 confirmation. Confirm the listing screenshots against the submitted package.
 Record the tested phone, G2 firmware, Even Hub version, package digest, and
@@ -184,6 +185,7 @@ git push --tags
 - [ ] Root double-tap shows Even Hub's system exit confirmation on G2; active permission prompt still approves
 - [ ] 0.5.4 packaged beta checks and screenshot review recorded with package digest, phone, G2 firmware and Even Hub version
 - [ ] On packaged beta, verify G2 and phone mic capture, G2 reply display and optional phone TTS after phone lock/unlock and another app relaunch; QR local testing is not evidence for locked-phone behavior
+- [ ] After canceling the root exit confirmation, verify G2 mic reopens and both HUD text and image updates still work
 
 ---
 
