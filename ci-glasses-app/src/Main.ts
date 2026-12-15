@@ -27,6 +27,7 @@ import {
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
 
 import { Settings } from './config/Settings.ts';
+import { launchConfig } from './config/LaunchOverrides.ts';
 import { ApiAdapter } from './ai/ApiAdapter.ts';
 import { MicCapture } from './audio/MicCapture.ts';
 import { TTSPlayer } from './audio/TTSPlayer.ts';
@@ -46,29 +47,11 @@ import {
 } from './auth/TokenProvider.ts';
 
 async function main(): Promise<void> {
-  // Surface URL params early — used for `?screen=` deep-linking and for
-  // simulator-time overrides (the Tauri webview can't reach loopback so
-  // screenshots need a LAN-reachable hub URL passed via the URL).
-  //
-  // SECURITY: these overrides are applied for the **current session only**
-  // and never written to localStorage. Otherwise any malicious deep-link
-  // (e.g. emailed to the user) could silently rewrite the saved backend URL
-  // and exfiltrate future prompts + the stored API key.
-  const earlyParams = new URLSearchParams(window.location.search);
-  const baseUrlOverride = earlyParams.get('baseUrl');
-  const modelOverride = earlyParams.get('model');
-
   // ── State ─────────────────────────────────────────────────────────────────
   const settings = new Settings();
-  const persisted = settings.get();
-  // Build a non-persistent view of the config with overrides applied. The
-  // Settings object itself stays clean — Reset / future reads still return
-  // the user's saved values.
-  const effectiveCfg = {
-    ...persisted,
-    ...(baseUrlOverride ? { baseUrl: baseUrlOverride } : {}),
-    ...(modelOverride ? { model: modelOverride } : {}),
-  };
+  const { config: effectiveCfg, untrustedBackendOverride } = launchConfig(
+    settings.get(), window.location.search, import.meta.env.DEV
+  );
   const adapter = new ApiAdapter(effectiveCfg);
   const tts = new TTSPlayer();
 
@@ -90,7 +73,9 @@ async function main(): Promise<void> {
   function refreshTokenProvider(): void {
     const c = settings.get();
     tokenProvider =
-      c.authMode === 'oidc' && authStore.isSignedIn()
+      untrustedBackendOverride
+        ? new StaticKeyProvider(() => '')
+        : c.authMode === 'oidc' && authStore.isSignedIn()
         ? new OidcTokenProvider(authStore)
         : new StaticKeyProvider(() => settings.get().apiKey);
     adapter.setTokenProvider(tokenProvider);

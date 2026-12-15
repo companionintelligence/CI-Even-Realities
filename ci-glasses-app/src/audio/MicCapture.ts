@@ -39,7 +39,13 @@ export class MicCapture {
     // Activate microphone on the glasses. SDK ≥0.0.16 adds an optional
     // `source` param to audioControl (glasses vs. phone mic) — pass it
     // explicitly since MicCapture has always captured from the G2's own mic.
-    const ok = await this.bridge.audioControl(true, AudioInputSource.Glasses);
+    let ok: boolean;
+    try {
+      ok = await this.bridge.audioControl(true, AudioInputSource.Glasses);
+    } catch (error) {
+      this.state = 'idle';
+      throw error;
+    }
     if (!ok) {
       this.state = 'idle';
       throw new Error('Failed to start microphone');
@@ -64,27 +70,27 @@ export class MicCapture {
 
     this.state = 'processing';
 
-    // Deactivate microphone
-    await this.bridge.audioControl(false);
-
-    // Unsubscribe from audio events
-    this.unsubscribeAudio?.();
-    this.unsubscribeAudio = undefined;
+    const chunks = this.pcmChunks;
+    try {
+      // A bridge failure must not leave the app stuck in "processing" with an
+      // active listener and a buffer that keeps growing.
+      const stopped = await this.bridge.audioControl(false);
+      if (!stopped) throw new Error('Failed to stop microphone');
+    } finally {
+      this.clearCapture();
+    }
 
     // Concatenate all PCM chunks
-    const totalLength = this.pcmChunks.reduce(
+    const totalLength = chunks.reduce(
       (sum, chunk) => sum + chunk.byteLength,
       0
     );
     const combined = new Uint8Array(totalLength);
     let offset = 0;
-    for (const chunk of this.pcmChunks) {
+    for (const chunk of chunks) {
       combined.set(chunk, offset);
       offset += chunk.byteLength;
     }
-
-    this.pcmChunks = [];
-    this.state = 'idle';
 
     // Wrap PCM in WAV container for Whisper compatibility
     const pcmBuffer = LC3Decoder.fromSDKAudio(combined);
@@ -96,10 +102,21 @@ export class MicCapture {
    */
   async cancelCapture(): Promise<void> {
     if (this.state === 'idle') return;
-    await this.bridge.audioControl(false);
-    this.unsubscribeAudio?.();
-    this.unsubscribeAudio = undefined;
-    this.pcmChunks = [];
-    this.state = 'idle';
+    try {
+      const stopped = await this.bridge.audioControl(false);
+      if (!stopped) throw new Error('Failed to stop microphone');
+    } finally {
+      this.clearCapture();
+    }
+  }
+
+  private clearCapture(): void {
+    try {
+      this.unsubscribeAudio?.();
+    } finally {
+      this.unsubscribeAudio = undefined;
+      this.pcmChunks = [];
+      this.state = 'idle';
+    }
   }
 }

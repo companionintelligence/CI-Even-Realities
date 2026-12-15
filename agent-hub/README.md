@@ -56,7 +56,9 @@ AGENT_KIND=openai DOWNSTREAM_URL=https://api.openai.com DOWNSTREAM_API_KEY=sk-..
 | `PORTAL_OIDC_ENABLED` | `false` | When `true`, accept CI-Portal-issued JWTs (verified via JWKS) in addition to `HUB_TOKEN`. |
 | `PORTAL_OIDC_ISSUER` | `https://hub.ci.computer` (or `CI_CLOUD_URL`) | Expected `iss` claim. |
 | `PORTAL_OIDC_JWKS_URI` | `${issuer}/api/auth/jwks` | JWKS endpoint used to verify EdDSA signatures. |
-| `PORTAL_OIDC_AUDIENCE` | `ci-hub,ci-even,ci-server` | Comma-separated allowed `aud` (CI-Portal sets `aud === client_id`). |
+| `PORTAL_OIDC_AUDIENCE` | `ci-even` | Allowed `aud` for glasses tokens (CI-Portal sets `aud === client_id`). Keep other clients out unless explicitly needed. |
+| `PORTAL_OIDC_SUBJECT` | *(empty; OIDC denied)* | The owner account's Portal JWT `sub`. Required for Portal token access; another account's valid token is rejected. |
+| `PORTAL_OIDC_ALLOWED_KINDS` | `openai,local-llm,memory,hermes,openclaw` | Targets an owner-issued Portal token may select. Coding CLIs require explicit opt-in. `auto` is checked after it resolves to a real target; memory augmentation requires `memory`. |
 | `HERMES_GATEWAY_URL` | *(unset)* | Hermes agent gateway base URL (OpenAI-compatible, e.g. `http://<hub>:8642`). Registers the `hermes` target. |
 | `HERMES_APP_SEED` | *(unset)* | Hermes gateway bearer token. |
 | `CI_SERVER_URL` | *(unset)* | CI-Server ("Companion Memory") base URL (e.g. `http://<hub>:3030`). Registers the `memory` target. |
@@ -80,7 +82,7 @@ The hub ships as a CI-Hub marketplace app — **Companion Glasses Bridge** (`ci-
 | `CI_SERVER_URL` | `memory` target base URL | Companion Memory recall |
 | `CI_SERVER_TOKEN` | `CI_SERVER_API_KEY` alias | — |
 
-That means **zero manual env for Ollama chat + memory recall**. The app defaults `PORTAL_OIDC_ENABLED=true`, so the glasses authenticate with "Sign in with Companion Intelligence" — no token copying at install either. Optional extras remain opt-in via the app's install form (or plain env when running the image by hand): `HERMES_GATEWAY_URL` / `HERMES_APP_SEED` for the `hermes` target, `OPENCLAW_GATEWAY_URL` / `OPENCLAW_TOKEN` for `openclaw`, and `HUB_TOKEN` for static-bearer clients. Speech-to-text is configured in the glasses app itself (it talks to its Whisper endpoint directly), so no STT env exists on the hub.
+Inference and Memory endpoints are injected automatically. Portal sign-in also needs `PORTAL_OIDC_SUBJECT` set to the owning account's JWT `sub`; without it, Portal tokens are denied. Optional extras remain opt-in via the app's install form (or plain env when running the image by hand): `HERMES_GATEWAY_URL` / `HERMES_APP_SEED` for the `hermes` target, `OPENCLAW_GATEWAY_URL` / `OPENCLAW_TOKEN` for `openclaw`, and `HUB_TOKEN` for static-bearer clients. Speech-to-text is configured in the glasses app itself (it talks to its Whisper endpoint directly), so no STT env exists on the hub.
 
 The same image runs standalone:
 
@@ -106,7 +108,7 @@ The image compiles `src/` → `dist/` in a build stage and runs `node dist/serve
 | `openclaw` | ✅ | ❌ | Forwards to an OpenClaw Gateway; strips code blocks and link clutter for the HUD. |
 | `memory` | ✅ | ❌ | Recalls from CI-Server ("Companion Memory") and streams the block back; api-key held server-side. |
 | `claude-cli` | ✅ | ✅ | Spawns `claude -p --input-format stream-json --output-format stream-json --session-id <id>`. |
-| `codex-cli` | ✅ | ✅ | Spawns `codex --json --session <id>`. |
+| `codex-cli` | ✅ | ❌ | Spawns read-only `codex exec --json -`, then `codex exec resume --json <thread-id> -`. Current exec mode has no interactive approval channel. |
 
 ### Memory augmentation (`metadata.use_memory`)
 
@@ -124,7 +126,7 @@ is augmented when `CI_SERVER_URL` is configured (and the selected target isn't `
 
 Recall and write-back are strictly best-effort: a CI-Server failure logs a warning and never blocks or fails the chat.
 
-### How `approve` works (`claude-cli` / `codex-cli`)
+### How `approve` works (`claude-cli`)
 
 ```mermaid
 sequenceDiagram
@@ -147,11 +149,11 @@ The hub never invents an option id — it forwards exactly what the prompt decla
 
 - Hub binds on `0.0.0.0` by default but you should **set `HUB_TOKEN`** in any non-localhost deployment.
 - Pair with Tailscale (or equivalent) for off-LAN access. Never expose to the public internet without TLS.
-- The `claude-cli` / `codex-cli` adapters run the agents with the hub process's permissions. Run the hub as an unprivileged user.
+- The `claude-cli` adapter runs with the hub process's permissions. The Codex exec adapter explicitly uses a read-only sandbox. Run the hub as an unprivileged user.
 
 ### CI-Portal OIDC (optional)
 
-Set `PORTAL_OIDC_ENABLED=true` to make the hub a CI-Portal **OIDC resource server**: requests may authenticate with a Portal-issued JWT (verified against the Portal JWKS — `iss` + `aud`, EdDSA) instead of the static `HUB_TOKEN`. This matches the platform trust model (Hub-side services validate Portal tokens against the Portal JWKS) and is a direct port of CI-Server's `PortalTokenService`. The glasses app obtains that token via "Sign in with Companion Intelligence". When enabled, the hub requires a valid credential — either a matching `HUB_TOKEN` **or** a valid Portal JWT.
+Set `PORTAL_OIDC_ENABLED=true` and `PORTAL_OIDC_SUBJECT=<owner-sub>` to accept Portal JWTs from the owning account. The verifier checks signature, issuer, the dedicated `ci-even` audience, and `sub`. A valid token from another account is refused. Portal-authenticated requests can reach only `PORTAL_OIDC_ALLOWED_KINDS`; CLI targets are excluded by default. The static `HUB_TOKEN` retains full local administration. Session ids are bound to the authenticating principal, so another principal cannot resume, approve, cancel, or replace a turn.
 
 ---
 

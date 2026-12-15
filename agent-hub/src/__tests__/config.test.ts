@@ -42,8 +42,20 @@ describe('loadConfig', () => {
       expect(cfg.portalJwksUri).toBe('https://hub.ci.computer/api/auth/jwks');
     });
 
-    it('defaults portalAudience to the standard first-party client list', () => {
-      expect(cfg.portalAudience).toBe('ci-hub,ci-even,ci-server');
+    it('defaults Portal tokens to the glasses client and no owner', () => {
+      expect(cfg.portalAudience).toBe('ci-even');
+      expect(cfg.portalOwnerSub).toBe('');
+      expect(cfg.portalAllowedKinds).not.toContain('codex-cli');
+      expect(cfg.portalAllowedKinds).not.toContain('claude-cli');
+    });
+
+    it('parses an explicit owner and capability list', () => {
+      const configured = loadConfig({
+        PORTAL_OIDC_SUBJECT: ' owner-1 ',
+        PORTAL_OIDC_ALLOWED_KINDS: 'local-llm,codex-cli,invalid,local-llm,auto',
+      });
+      expect(configured.portalOwnerSub).toBe('owner-1');
+      expect(configured.portalAllowedKinds).toEqual(['local-llm', 'codex-cli']);
     });
 
     it('defaults ecosystem target URLs to empty (unregistered)', () => {

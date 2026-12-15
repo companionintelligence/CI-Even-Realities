@@ -62,6 +62,10 @@ export interface HubConfig {
   portalJwksUri: string;
   /** Comma-separated allowed `aud` values (CI-Portal sets aud === client_id). */
   portalAudience: string;
+  /** Portal account `sub` that owns this hub. OIDC fails closed when unset. */
+  portalOwnerSub: string;
+  /** Backends an owner-issued glasses token may reach. CLI targets are opt-in. */
+  portalAllowedKinds: BackendKind[];
 
   // ── Ecosystem targets (multiplexed by metadata.agent_kind) ────────────────
   /** Hermes agent gateway base URL (OpenAI-compatible, e.g. http://<hub>:8642). */
@@ -106,6 +110,9 @@ const KINDS = new Set<BackendKind>([
   // Virtual default: the router classifies each utterance (routing/intent.ts).
   'auto',
 ]);
+const DEFAULT_PORTAL_KINDS: BackendKind[] = [
+  'openai', 'local-llm', 'memory', 'hermes', 'openclaw',
+];
 
 function parseKind(raw: string | undefined): BackendKind {
   if (raw && KINDS.has(raw as BackendKind)) return raw as BackendKind;
@@ -156,7 +163,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
     portalIssuer,
     portalJwksUri,
     portalAudience:
-      env['PORTAL_OIDC_AUDIENCE'] ?? 'ci-hub,ci-even,ci-server',
+      env['PORTAL_OIDC_AUDIENCE'] ?? 'ci-even',
+    portalOwnerSub: env['PORTAL_OIDC_SUBJECT']?.trim() ?? '',
+    portalAllowedKinds: env['PORTAL_OIDC_ALLOWED_KINDS']
+      ? [...new Set(env['PORTAL_OIDC_ALLOWED_KINDS'].split(',').map((kind) => kind.trim())
+          .filter((kind): kind is BackendKind => KINDS.has(kind as BackendKind) && kind !== 'auto'))]
+      : DEFAULT_PORTAL_KINDS,
     hermesGatewayUrl: env['HERMES_GATEWAY_URL'] ?? '',
     hermesToken: env['HERMES_APP_SEED'] ?? env['HERMES_TOKEN'] ?? '',
     ciServerUrl: env['CI_SERVER_URL'] ?? '',

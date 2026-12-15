@@ -1,25 +1,23 @@
 /**
  * codexCli.ts
  *
- * Adapter that drives the OpenAI Codex CLI in JSON-streaming mode. The Codex
- * CLI's event shape is intentionally close to Claude Code's stream-json but
- * not identical, so we have a separate translator. Permission-prompt support
- * mirrors the Claude adapter: prompts are exposed to the glasses; an
- * `approve()` call writes the response on stdin.
+ * Adapter that drives the current OpenAI Codex CLI in JSONL exec mode.
+ * Each turn is a new process; `thread.started` supplies the id passed to
+ * `codex exec resume` on the next turn. Exec has no interactive approval
+ * channel, so it runs read-only and does not offer permission prompts.
  *
  * Subprocess invocation:
  *
- *   codex --json --session <sessionId>   (current Codex 2026 wire)
+ *   codex exec --json --sandbox read-only -
+ *   codex exec resume --json <threadId> -
  *
  * If the binary's CLI flags change, override via `CODEX_BIN` and a wrapper
  * script — the adapter only assumes JSON lines on stdout / stdin.
  */
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import type { Adapter, ChatRequest, SessionContext } from './Adapter.ts';
-import type { AgentEvent, PromptOption } from '../events.ts';
-import { DEFAULT_PROMPT_OPTIONS } from '../events.ts';
+import type { AgentEvent } from '../events.ts';
 
 export interface CodexCliOptions {
   binary: string;
@@ -48,12 +46,15 @@ interface ProcHandle {
   child: ChildProcessWithoutNullStreams;
   queue: AgentEvent[];
   resolve: ((v: { value: AgentEvent | null; done: boolean }) => void) | null;
-  pendingPrompts: Map<string, string>;
+  finished: boolean;
+  closed: boolean;
+  emittedText: Map<string, string>;
 }
 
 export class CodexCliAdapter implements Adapter {
   readonly kind = 'codex-cli' as const;
   private procs = new Map<string, ProcHandle>();
+  private threads = new Map<string, string>();
 
   constructor(private opts: CodexCliOptions) {}
 
@@ -61,15 +62,13 @@ export class CodexCliAdapter implements Adapter {
     req: ChatRequest,
     ctx: SessionContext
   ): AsyncIterable<AgentEvent> {
-    const handle = this.ensureProc(ctx.sessionId);
-
     const userText = lastUserText(req);
     if (!userText) {
       yield { type: 'error', message: 'no user message' };
       return;
     }
 
-    handle.child.stdin.write(`${JSON.stringify({ type: 'user', text: userText })}\n`);
+    const handle = this.ensureProc(ctx.sessionId, userText);
     yield { type: 'agent_status', kind: 'thinking' };
 
     const abort = () => this.killProc(ctx.sessionId);
@@ -121,46 +120,39 @@ export class CodexCliAdapter implements Adapter {
         lastActivity = Date.now();
         const evt = next.value!;
         yield evt;
+        if (evt.type === 'error') {
+          this.killProc(ctx.sessionId);
+          return;
+        }
         if (evt.type === 'agent_status' && evt.kind === 'done') return;
       }
     } finally {
       ctx.signal.removeEventListener('abort', abort);
+      if (!handle.finished) this.killProc(ctx.sessionId);
     }
   }
 
-  async approve(
-    sessionId: string,
-    promptId: string,
-    optionId: string
-  ): Promise<boolean> {
-    const handle = this.procs.get(sessionId);
-    if (!handle) return false;
-    const codexRequestId = handle.pendingPrompts.get(promptId);
-    if (!codexRequestId) return false;
-    handle.pendingPrompts.delete(promptId);
-    handle.child.stdin.write(
-      `${JSON.stringify({
-        type: 'permission_response',
-        id: codexRequestId,
-        approved: optionId === 'approve',
-      })}\n`
-    );
-    return true;
+  async approve(): Promise<boolean> {
+    return false;
   }
 
   async dispose(sessionId: string): Promise<void> {
     this.killProc(sessionId);
+    this.threads.delete(sessionId);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
 
-  private ensureProc(sessionId: string): ProcHandle {
-    const existing = this.procs.get(sessionId);
-    if (existing && !existing.child.killed) return existing;
+  private ensureProc(sessionId: string, prompt: string): ProcHandle {
+    this.killProc(sessionId);
+    const threadId = this.threads.get(sessionId);
+    const args = threadId
+      ? ['exec', 'resume', '--json', '-c', 'sandbox_mode="read-only"', threadId, '-']
+      : ['exec', '--json', '--sandbox', 'read-only', '-'];
 
     const child = spawn(
       this.opts.binary,
-      ['--json', '--session', sessionId],
+      args,
       { cwd: this.opts.cwd, stdio: ['pipe', 'pipe', 'pipe'] }
     );
 
@@ -168,7 +160,9 @@ export class CodexCliAdapter implements Adapter {
       child,
       queue: [],
       resolve: null,
-      pendingPrompts: new Map(),
+      finished: false,
+      closed: false,
+      emittedText: new Map(),
     };
 
     let buffer = '';
@@ -182,6 +176,9 @@ export class CodexCliAdapter implements Adapter {
         if (!trimmed) continue;
         try {
           const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+          if (parsed['type'] === 'thread.started' && typeof parsed['thread_id'] === 'string') {
+            this.threads.set(sessionId, parsed['thread_id']);
+          }
           for (const evt of translate(parsed, handle)) {
             this.enqueue(handle, evt);
           }
@@ -194,14 +191,31 @@ export class CodexCliAdapter implements Adapter {
     child.stderr.on('data', (chunk: string) => {
       console.warn('[codex-cli stderr]', chunk.trim());
     });
-    child.on('exit', () => {
-      const r = handle.resolve;
-      handle.resolve = null;
-      r?.({ value: null, done: true });
-      this.procs.delete(sessionId);
+    child.on('error', (error: Error) => {
+      if (!handle.finished) {
+        handle.finished = true;
+        this.enqueue(handle, { type: 'error', message: `codex failed to start: ${error.message}` });
+      }
+    });
+    child.on('exit', (code: number | null) => {
+      if (!handle.finished) {
+        handle.finished = true;
+        this.enqueue(handle, {
+          type: 'error',
+          message: `codex subprocess exited before turn.completed (exit ${code ?? 'unknown'})`,
+        });
+      }
+      handle.closed = true;
+      if (handle.resolve) {
+        const resolve = handle.resolve;
+        handle.resolve = null;
+        resolve({ value: null, done: true });
+      }
+      if (this.procs.get(sessionId) === handle) this.procs.delete(sessionId);
     });
 
     this.procs.set(sessionId, handle);
+    child.stdin.end(prompt);
     return handle;
   }
 
@@ -215,41 +229,40 @@ export class CodexCliAdapter implements Adapter {
     }
   }
 
-  private dequeue(
-    handle: ProcHandle
-  ): Promise<{ value: AgentEvent | null; done: boolean }> {
-    if (handle.queue.length > 0) {
-      return Promise.resolve({ value: handle.queue.shift()!, done: false });
-    }
-    return new Promise((resolve) => {
-      handle.resolve = resolve;
-    });
-  }
-
   /**
-   * Race `dequeue()` against a timer. On timeout, the original dequeue
-   * promise is simply abandoned — the next call to `dequeue()` replaces
-   * `handle.resolve` with a fresh resolver, so a later event still reaches
-   * whichever dequeue call is current when it arrives.
+   * Clear the pending resolver on timeout. Otherwise an event arriving between
+   * a heartbeat and the next dequeue could resolve an abandoned promise and
+   * disappear from the stream.
    */
   private dequeueWithTimeout(
     handle: ProcHandle,
     timeoutMs: number
   ): Promise<{ value: AgentEvent | null; done: boolean; timedOut: boolean }> {
+    if (handle.queue.length > 0) {
+      return Promise.resolve({ value: handle.queue.shift()!, done: false, timedOut: false });
+    }
+    if (handle.closed) {
+      return Promise.resolve({ value: null, done: true, timedOut: false });
+    }
     return new Promise((resolve) => {
+      const onEvent = (result: { value: AgentEvent | null; done: boolean }) => {
+        clearTimeout(timer);
+        resolve({ ...result, timedOut: false });
+      };
       const timer = setTimeout(() => {
+        if (handle.resolve === onEvent) handle.resolve = null;
         resolve({ value: null, done: false, timedOut: true });
       }, timeoutMs);
-      this.dequeue(handle).then((r) => {
-        clearTimeout(timer);
-        resolve({ ...r, timedOut: false });
-      });
+      handle.resolve = onEvent;
     });
   }
 
   private killProc(sessionId: string): void {
     const handle = this.procs.get(sessionId);
     if (!handle) return;
+    handle.finished = true;
+    handle.closed = true;
+    handle.queue.length = 0;
     handle.child.kill('SIGTERM');
     const r = handle.resolve;
     handle.resolve = null;
@@ -271,43 +284,38 @@ function translate(
   handle: ProcHandle
 ): AgentEvent[] {
   const type = ev['type'];
-  if (type === 'delta' || type === 'text') {
-    const delta =
-      (typeof ev['delta'] === 'string' && (ev['delta'] as string)) ||
-      (typeof ev['text'] === 'string' && (ev['text'] as string)) ||
-      '';
-    return delta ? [{ type: 'text', delta }] : [];
+  if (type === 'item.started' || type === 'item.updated' || type === 'item.completed') {
+    const item = ev['item'];
+    if (!item || typeof item !== 'object') return [];
+    const value = item as Record<string, unknown>;
+    if (value['type'] === 'command_execution' && type === 'item.started') {
+      return [{ type: 'agent_status', kind: 'executing', label: 'running command' }];
+    }
+    if (value['type'] === 'agent_message' && typeof value['text'] === 'string') {
+      const id = typeof value['id'] === 'string' ? value['id'] : 'agent_message';
+      const previous = handle.emittedText.get(id) ?? '';
+      const text = value['text'];
+      const delta = text.startsWith(previous) ? text.slice(previous.length) : text;
+      handle.emittedText.set(id, text);
+      return delta ? [{ type: 'text', delta }] : [];
+    }
   }
-  if (type === 'tool_call' || type === 'tool_use') {
-    const name =
-      typeof ev['name'] === 'string' ? (ev['name'] as string) : 'tool';
-    return [{ type: 'agent_status', kind: 'executing', label: name }];
-  }
-  if (type === 'approval_request' || type === 'permission_request') {
-    const reqId =
-      (typeof ev['id'] === 'string' && (ev['id'] as string)) || randomUUID();
-    const tool =
-      (typeof ev['tool'] === 'string' && (ev['tool'] as string)) || 'tool';
-    const summary =
-      (typeof ev['summary'] === 'string' && (ev['summary'] as string)) ||
-      'Approve action?';
-    const promptId = `p-${randomUUID()}`;
-    handle.pendingPrompts.set(promptId, reqId);
-    const options: PromptOption[] = DEFAULT_PROMPT_OPTIONS;
-    return [
-      { type: 'permission_prompt', id: promptId, tool, summary, options },
-      { type: 'agent_status', kind: 'awaiting_input' },
-    ];
-  }
-  if (type === 'turn_end' || type === 'done') {
+  if (type === 'turn.completed') {
+    handle.finished = true;
     return [{ type: 'agent_status', kind: 'done' }];
   }
-  if (type === 'error') {
-    const msg =
-      typeof ev['message'] === 'string'
-        ? (ev['message'] as string)
-        : 'codex error';
-    return [{ type: 'error', message: msg }];
+  if (type === 'turn.failed' || type === 'error' || type === 'approval_request') {
+    handle.finished = true;
+    const detail = ev['error'];
+    const message = typeof ev['message'] === 'string'
+      ? ev['message']
+      : detail && typeof detail === 'object' &&
+        typeof (detail as Record<string, unknown>)['message'] === 'string'
+        ? (detail as Record<string, string>)['message']!
+        : type === 'approval_request'
+          ? 'Codex requested an interactive approval; exec mode cannot grant it'
+          : 'codex turn failed';
+    return [{ type: 'error', message }];
   }
   return [];
 }

@@ -328,6 +328,8 @@ describe('router memory augmentation', () => {
     portalIssuer: 'https://hub.ci.computer',
     portalJwksUri: 'https://hub.ci.computer/api/auth/jwks',
     portalAudience: 'ci-hub,ci-even,ci-server',
+    portalOwnerSub: '',
+    portalAllowedKinds: ['openai', 'local-llm', 'memory', 'hermes', 'openclaw'],
     hermesGatewayUrl: '',
     hermesToken: '',
     ciServerUrl,

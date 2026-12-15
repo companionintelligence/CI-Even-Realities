@@ -24,6 +24,8 @@ const BASE_CFG: HubConfig = {
   portalIssuer: 'https://hub.ci.computer',
   portalJwksUri: 'https://hub.ci.computer/api/auth/jwks',
   portalAudience: 'ci-hub,ci-even,ci-server',
+  portalOwnerSub: 'owner-1',
+  portalAllowedKinds: ['openai', 'local-llm', 'memory', 'hermes', 'openclaw'],
 };
 
 class FakeAdapter implements Adapter {
@@ -432,6 +434,7 @@ describe('router', () => {
         issuer: 'https://hub.ci.computer',
         jwksUri: 'https://unused/jwks',
         audience: 'ci-hub',
+        subject: 'owner-1',
       },
       publicKey
     );
@@ -439,6 +442,7 @@ describe('router', () => {
       .setProtectedHeader({ alg: 'EdDSA' })
       .setIssuer('https://hub.ci.computer')
       .setAudience('ci-hub')
+      .setSubject('owner-1')
       .setIssuedAt()
       .setExpirationTime('5m')
       .sign(privateKey);
@@ -469,6 +473,86 @@ describe('router', () => {
         }),
       });
       expect(ok.status).toBe(200);
+    });
+  });
+
+  it('binds Portal auth to its owner, audience, capabilities, and sessions', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('EdDSA');
+    const verifier = new PortalTokenVerifier({
+      enabled: true,
+      issuer: 'https://hub.ci.computer',
+      jwksUri: 'https://unused/jwks',
+      audience: 'ci-even',
+      subject: 'owner-1',
+    }, publicKey);
+    const mint = (sub: string, aud = 'ci-even') => new SignJWT({})
+      .setProtectedHeader({ alg: 'EdDSA' })
+      .setIssuer('https://hub.ci.computer')
+      .setAudience(aud)
+      .setSubject(sub)
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(privateKey);
+    const owner = await mint('owner-1');
+    const intruder = await mint('other-user');
+    const wrongClient = await mint('owner-1', 'ci-hub');
+    let codexRuns = 0;
+    const codex: Adapter = {
+      kind: 'codex-cli',
+      async *run() { codexRuns++; yield { type: 'text', delta: 'unsafe' } as AgentEvent; },
+    };
+    const registry = new Map<BackendKind, Adapter>([
+      ['openai', new FakeAdapter()],
+      ['codex-cli', codex],
+    ]);
+    const router = makeRouter({
+      config: {
+        ...BASE_CFG,
+        authToken: 'root-secret',
+        portalOidcEnabled: true,
+        portalAllowedKinds: ['openai'],
+      },
+      registry,
+      defaultKind: 'openai',
+      verifier,
+    });
+    await withServer(router, async (port) => {
+      const chat = (token: string, sessionId: string, metadata: Record<string, unknown> = {}) =>
+        fetch(`http://localhost:${port}/v1/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            model: 'm', stream: false, messages: [{ role: 'user', content: 'hi' }],
+            metadata: { session_id: sessionId, ...metadata },
+          }),
+        });
+      expect((await chat(intruder, 'owner-test-intruder')).status).toBe(401);
+      expect((await chat(wrongClient, 'owner-test-wrong-aud')).status).toBe(401);
+      expect((await chat(owner, 'owner-test-cli', { agent_kind: 'codex-cli' })).status).toBe(403);
+      expect((await fetch(`http://localhost:${port}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner}` },
+        body: JSON.stringify({
+          model: 'm', stream: false,
+          messages: [{ role: 'user', content: 'ask codex inspect the repository' }],
+          metadata: { session_id: 'owner-test-auto-cli', agent_kind: 'auto' },
+        }),
+      })).status).toBe(403);
+      expect((await chat(owner, 'owner-test-memory', { use_memory: true })).status).toBe(403);
+      expect(codexRuns).toBe(0);
+      expect((await chat(owner, 'owner-test-session')).status).toBe(200);
+      expect((await chat('root-secret', 'owner-test-session')).status).toBe(403);
+      for (const path of [
+        '/v1/chat/completions/stream?session_id=owner-test-session',
+        '/v1/sessions/owner-test-session/approve',
+        '/v1/sessions/owner-test-session/cancel',
+      ]) {
+        expect((await fetch(`http://localhost:${port}${path}`, {
+          method: path.includes('/stream') ? 'GET' : 'POST',
+          headers: { Authorization: 'Bearer root-secret', 'Content-Type': 'application/json' },
+          body: path.includes('/stream') ? undefined : '{}',
+        })).status).toBe(403);
+      }
     });
   });
 
