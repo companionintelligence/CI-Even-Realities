@@ -11,7 +11,6 @@ const BASE_CONFIG: BackendConfig = {
   systemPrompt: 'You are a test assistant.',
   streaming: false,
   storeContext: true,
-  sttProvider: 'whisper',
   ttsEnabled: false,
   maxHistoryMessages: 20,
   authMode: 'apiKey',

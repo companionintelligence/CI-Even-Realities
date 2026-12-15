@@ -7,10 +7,11 @@ questions, use [CI support](https://ci.computer/support).
 
 ## Permissions and data flows
 
-- **G2 microphone:** When you start voice capture, the Even Hub SDK delivers
-  microphone audio from the glasses to the app on your phone. The default
-  Whisper transcription mode sends the recorded audio to the AI backend URL
-  you configured, at `/v1/audio/transcriptions`.
+- **G2 and phone microphones:** A G2 touchbar long-press captures from the
+  glasses; the microphone button in the phone app captures from the phone.
+  Even Hub delivers the selected microphone's PCM audio to the app on your
+  phone. The app sends the recorded audio to the AI backend URL you configured
+  for Whisper-compatible transcription at `/v1/audio/transcriptions`.
 - **Network:** The app sends your transcribed or typed prompts and receives
   responses from the backend URL you choose. The default is a local URL; CI-Hub
   presets point to services on the Hub host you enter. If you enable Companion
@@ -25,17 +26,15 @@ questions, use [CI support](https://ci.computer/support).
   token to the configured backend when that sign-in mode is selected. API-key
   mode instead sends the key configured in Settings (a local placeholder on a
   fresh install).
-- **Optional Web Speech mode:** If you select Web Speech instead of the default
-  Whisper mode, the phone WebView's speech-recognition provider may process
-  phone-microphone audio on its own servers. Availability and handling depend
-  on that provider; the app's source notes that Chrome can use Google's speech
-  service.
-
+- **Optional spoken replies:** If you enable Audio TTS, the phone WebView asks
+  its speech synthesis engine to speak the reply through the phone's audio
+  route. Voice handling and playback depend on the phone and Even Hub host;
+  spoken output after phone lock has not been verified for this package.
 Settings, including the backend URL and any entered API key, persist in the
 phone WebView's local storage. Chat history is held in the running app and may
 also be retained by the backend you choose. Sign out in the Account section to
 remove the stored sign-in token set. The app source contains no analytics or
 telemetry client. This disclosure does not make retention promises for a
-user-selected backend, the Even Realities host app, or a Web Speech provider.
+user-selected backend or the Even Realities host app.
 The general policy also describes other Companion Intelligence products whose
 data flows differ from this glasses app.

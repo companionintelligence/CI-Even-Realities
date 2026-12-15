@@ -4,7 +4,7 @@
  * App bootstrap for the CI Companion Even Hub app.
  *
  * Interaction flow:
- *  1. User long-presses G2 left touchbar (or taps mic button in app) → record audio
+ *  1. User long-presses G2 left touchbar or taps phone mic button → record from that source
  *  2. Release → STT transcribes audio
  *  3. Transcribed text sent to AI backend via ApiAdapter (streaming)
  *  4. Streamed response rendered on G2 display in real-time
@@ -23,6 +23,7 @@ import './ui/styles.css';
 import {
   waitForEvenAppBridge,
   OsEventTypeList,
+  AudioInputSource,
 } from '@evenrealities/even_hub_sdk';
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
 
@@ -32,7 +33,6 @@ import { ApiAdapter } from './ai/ApiAdapter.ts';
 import { MicCapture } from './audio/MicCapture.ts';
 import { TTSPlayer } from './audio/TTSPlayer.ts';
 import { WhisperSTT } from './stt/WhisperSTT.ts';
-import { WebSpeechSTT } from './stt/WebSpeechSTT.ts';
 import { GlassesRenderer } from './glasses/GlassesRenderer.ts';
 import { handleRootDoubleTap } from './glasses/RootGesture.ts';
 import { StatusBar } from './ui/StatusBar.ts';
@@ -205,7 +205,8 @@ async function main(): Promise<void> {
 
   // ── SDK Bridge ────────────────────────────────────────────────────────────
   let bridge: EvenAppBridge | null = null;
-  let micCapture: MicCapture | null = null;
+  let glassesMic: MicCapture | null = null;
+  let phoneMic: MicCapture | null = null;
   let renderer: GlassesRenderer | null = null;
 
   try {
@@ -230,8 +231,8 @@ async function main(): Promise<void> {
       console.warn('Auth storage upgrade failed:', e);
     }
 
-    micCapture = new MicCapture(bridge);
-    chatView.setMicCapture(micCapture);
+    glassesMic = new MicCapture(bridge, AudioInputSource.Glasses);
+    phoneMic = new MicCapture(bridge, AudioInputSource.Phone);
 
     renderer = new GlassesRenderer(bridge);
     await renderer.init();
@@ -319,7 +320,7 @@ async function main(): Promise<void> {
         sysEvt?.eventType === OsEventTypeList.FOREGROUND_ENTER_EVENT ||
         textEvt?.eventType === OsEventTypeList.FOREGROUND_ENTER_EVENT
       ) {
-        await handleMicStart();
+        await handleMicStart('glasses');
       }
 
       // Long-press release → stop recording. Same native-first, foreground
@@ -330,7 +331,7 @@ async function main(): Promise<void> {
         sysEvt?.eventType === OsEventTypeList.FOREGROUND_EXIT_EVENT ||
         textEvt?.eventType === OsEventTypeList.FOREGROUND_EXIT_EVENT
       ) {
-        await handleMicStop();
+        await handleMicStop('glasses');
       }
     });
   } catch (err) {
@@ -340,6 +341,13 @@ async function main(): Promise<void> {
 
   // ── Voice pipeline ────────────────────────────────────────────────────────
   let currentAbortController: AbortController | null = null;
+  type MicSource = 'glasses' | 'phone';
+  let activeCapture: {
+    source: MicSource;
+    mic: MicCapture;
+    ready: Promise<void>;
+  } | null = null;
+  let micProcessing = false;
 
   /**
    * Fire a HUD update without letting a render failure break the app flow.
@@ -355,22 +363,42 @@ async function main(): Promise<void> {
     }
   }
 
-  async function handleMicStart(): Promise<void> {
-    if (!micCapture) return;
+  async function handleMicStart(source: MicSource): Promise<void> {
+    if (activeCapture || micProcessing) return;
+    const mic = source === 'glasses' ? glassesMic : phoneMic;
+    if (!mic) {
+      chatView.setMicState('idle');
+      statusBar.setStatus('disconnected');
+      chatView.addMessage({
+        role: 'system',
+        content: 'Voice capture requires the Even Hub app on a phone.',
+        timestamp: new Date(),
+      });
+      return;
+    }
+    const capture = { source, mic, ready: mic.startCapture() };
+    activeCapture = capture;
     try {
+      await capture.ready;
+      if (activeCapture !== capture) return;
       statusBar.setStatus('recording');
       chatView.setMicState('recording');
-      await renderer?.showStatus('🎙 Listening...');
-      await micCapture.startCapture();
+      await safeHud(() => renderer?.showStatus(
+        source === 'phone' ? '🎙 Listening on phone...' : '🎙 Listening on G2...'
+      ));
     } catch (e) {
       console.error('Mic start failed:', e);
+      if (activeCapture === capture) activeCapture = null;
       statusBar.setStatus('connected');
       chatView.setMicState('idle');
     }
   }
 
-  async function handleMicStop(): Promise<void> {
-    if (!micCapture || micCapture.getState() !== 'recording') return;
+  async function handleMicStop(source?: MicSource): Promise<void> {
+    const capture = activeCapture;
+    if (!capture || (source && capture.source !== source)) return;
+    activeCapture = null;
+    micProcessing = true;
 
     statusBar.setStatus('processing');
     chatView.setMicState('idle');
@@ -379,38 +407,29 @@ async function main(): Promise<void> {
 
     let userText = '';
     try {
-      const audioBuffer = await micCapture.stopCapture();
-      userText = await transcribeAudio(audioBuffer);
+      await capture.ready;
+      const audioBuffer = await capture.mic.stopCapture();
+      const cfg = settings.get();
+      const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, undefined, tokenProvider);
+      userText = await whisper.transcribe(audioBuffer, 'wav');
     } catch (e) {
       console.error('STT failed:', e);
-      await renderer?.showStatus('❌ Transcription failed');
+      await safeHud(() => renderer?.showStatus('❌ Transcription failed'));
       statusBar.setStatus('connected');
       chatView.setProcessingState(false);
       return;
+    } finally {
+      micProcessing = false;
     }
 
     if (!userText.trim()) {
-      await renderer?.showStatus('(no speech detected)');
+      await safeHud(() => renderer?.showStatus('(no speech detected)'));
       statusBar.setStatus('connected');
       chatView.setProcessingState(false);
       return;
     }
 
     await sendToAI(userText);
-  }
-
-  async function transcribeAudio(audio: ArrayBuffer): Promise<string> {
-    const cfg = settings.get();
-    if (cfg.sttProvider === 'whisper') {
-      const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, undefined, tokenProvider);
-      return whisper.transcribe(audio, 'wav');
-    } else {
-      const webSpeech = new WebSpeechSTT();
-      if (!webSpeech.isAvailable()) {
-        throw new Error('Web Speech API not available');
-      }
-      return webSpeech.transcribe();
-    }
   }
 
   async function sendToAI(userText: string): Promise<void> {
@@ -596,15 +615,15 @@ async function main(): Promise<void> {
   }
 
   // ── Mic button callbacks from ChatView ────────────────────────────────────
-  chatView.onMicStarted(handleMicStart);
-  chatView.onMicStopped(handleMicStop);
+  chatView.onMicStarted(() => { void handleMicStart('phone'); });
+  chatView.onMicStopped(() => { void handleMicStop(); });
   chatView.onQuickActionPicked((prompt) => { void sendToAI(prompt); });
 
   // ── Add welcome message ────────────────────────────────────────────────────
   chatView.addMessage({
     role: 'system',
     content: bridge
-      ? '✅ Connected to Even G2. Tap the mic or long-press the G2 touchbar to start.'
+      ? '✅ Connected to Even G2. Tap for phone mic or long-press the G2 touchbar for glasses mic.'
       : '⚠️ Running in browser mode (Even Hub bridge not available).',
     timestamp: new Date(),
   });

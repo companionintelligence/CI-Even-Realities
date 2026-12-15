@@ -11,7 +11,6 @@ const BASE: BackendConfig = {
   systemPrompt: 'stay',
   streaming: true,
   storeContext: true,
-  sttProvider: 'whisper',
   ttsEnabled: false,
   maxHistoryMessages: 20,
   authMode: 'apiKey',

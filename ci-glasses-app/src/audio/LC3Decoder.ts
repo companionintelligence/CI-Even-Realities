@@ -13,7 +13,7 @@
 
 export class LC3Decoder {
   /**
-   * Pass-through: the SDK already delivers PCM audio from the G2 microphone.
+   * Pass-through: the SDK already delivers PCM audio from the selected G2 or phone microphone.
    * The `audioPcm` field in `AudioEventPayload` is ready for use with the
    * Web Audio API or for sending to a Whisper STT endpoint.
    *

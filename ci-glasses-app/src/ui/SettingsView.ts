@@ -167,13 +167,14 @@ export class SettingsView {
 
     // ── STT section ──────────────────────────────────────────────────────────
     const sttSection = this.makeSection('Speech-to-Text');
-
-    sttSection.appendChild(
-      this.makeSelectRow('STT Provider', 'sttProvider', cfg.sttProvider, [
-        { value: 'whisper', label: 'OpenAI Whisper (REST)' },
-        { value: 'webspeech', label: 'Web Speech API (browser, uses Google)' },
-      ])
-    );
+    const sttRow = document.createElement('div');
+    sttRow.className = 'settings-row';
+    const sttHint = document.createElement('div');
+    sttHint.className = 'settings-row__hint';
+    sttHint.textContent =
+      'The phone button uses your phone mic; G2 long-press uses the glasses mic. Both send recorded audio to your configured Whisper-compatible backend.';
+    sttRow.appendChild(sttHint);
+    sttSection.appendChild(sttRow);
 
     // ── TTS section ──────────────────────────────────────────────────────────
     const ttsSection = this.makeSection('Text-to-Speech');

@@ -16,7 +16,6 @@ describe('Settings', () => {
       expect(cfg.apiMode).toBe('auto');
       expect(cfg.streaming).toBe(true);
       expect(cfg.storeContext).toBe(true);
-      expect(cfg.sttProvider).toBe('whisper');
       expect(cfg.ttsEnabled).toBe(false);
       expect(cfg.maxHistoryMessages).toBe(20);
       expect(cfg.authMode).toBe('apiKey');
@@ -125,6 +124,16 @@ describe('Settings', () => {
   });
 
   describe('load() resilience', () => {
+    it('retires the old Web Speech choice while retaining the backend', () => {
+      localStorage.setItem('ci-glasses-config', JSON.stringify({
+        sttProvider: 'webspeech',
+        baseUrl: 'http://hub.local:8787',
+      }));
+      const cfg = new Settings().get();
+      expect(cfg).not.toHaveProperty('sttProvider');
+      expect(cfg.baseUrl).toBe('http://hub.local:8787');
+    });
+
     it('falls back to defaults when localStorage holds malformed JSON', () => {
       localStorage.setItem('ci-glasses-config', '{not valid json!!!');
       const cfg = new Settings().get();

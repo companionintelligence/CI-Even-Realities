@@ -20,14 +20,17 @@ export class MicCapture {
   private state: MicState = 'idle';
   private unsubscribeAudio?: () => void;
 
-  constructor(private bridge: EvenAppBridge) {}
+  constructor(
+    private bridge: EvenAppBridge,
+    private source: AudioInputSource = AudioInputSource.Glasses
+  ) {}
 
   getState(): MicState {
     return this.state;
   }
 
   /**
-   * Start capturing audio from the G2 microphone.
+   * Start capturing audio from the selected G2 or phone microphone.
    * Registers a listener for audioEvent PCM data via the SDK event system.
    */
   async startCapture(): Promise<void> {
@@ -36,27 +39,24 @@ export class MicCapture {
     this.pcmChunks = [];
     this.state = 'recording';
 
-    // Activate microphone on the glasses. SDK ≥0.0.16 adds an optional
-    // `source` param to audioControl (glasses vs. phone mic) — pass it
-    // explicitly since MicCapture has always captured from the G2's own mic.
+    // Subscribe before opening the microphone so the first PCM frame is not
+    // lost if the native bridge starts delivering audio immediately.
     let ok: boolean;
     try {
-      ok = await this.bridge.audioControl(true, AudioInputSource.Glasses);
+      this.unsubscribeAudio = this.bridge.onEvenHubEvent((event) => {
+        if (event.audioEvent?.source === this.source && event.audioEvent.audioPcm) {
+          this.pcmChunks.push(event.audioEvent.audioPcm);
+        }
+      });
+      ok = await this.bridge.audioControl(true, this.source);
     } catch (error) {
-      this.state = 'idle';
+      this.clearCapture();
       throw error;
     }
     if (!ok) {
-      this.state = 'idle';
+      this.clearCapture();
       throw new Error('Failed to start microphone');
     }
-
-    // Listen for PCM audio chunks from the glasses
-    this.unsubscribeAudio = this.bridge.onEvenHubEvent((event) => {
-      if (event.audioEvent?.audioPcm) {
-        this.pcmChunks.push(event.audioEvent.audioPcm);
-      }
-    });
   }
 
   /**

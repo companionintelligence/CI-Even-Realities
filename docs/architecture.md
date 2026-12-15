@@ -59,14 +59,13 @@ src/
 │   └── StreamParser.ts     ← SSE text/event-stream → AsyncGenerator<string>
 │
 ├── audio/
-│   ├── MicCapture.ts       ← SDK mic access, returns ArrayBuffer (WAV)
-│   ├── LC3Decoder.ts       ← Decodes LC3 BLE audio frames to PCM
+│   ├── MicCapture.ts       ← SDK G2/phone mic PCM, returns ArrayBuffer (WAV)
+│   ├── LC3Decoder.ts       ← Wraps SDK PCM in WAV
 │   └── TTSPlayer.ts        ← Web Speech API TTS through phone speaker
 │
 ├── stt/
 │   ├── STTEngine.ts        ← Interface: transcribe(audio) → Promise<string>
-│   ├── WhisperSTT.ts       ← POST /v1/audio/transcriptions
-│   └── WebSpeechSTT.ts     ← Browser SpeechRecognition API (fallback)
+│   └── WhisperSTT.ts       ← POST /v1/audio/transcriptions
 │
 ├── glasses/
 │   └── GlassesRenderer.ts  ← Word-wrap, paginate, BLE display update
