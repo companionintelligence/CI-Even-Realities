@@ -211,7 +211,8 @@ git push --tags
 - [ ] "Sign in with Companion Intelligence" (CI-Portal OIDC) reaches the configured issuer; signed-out API-key mode still works
 - [ ] CI-Hub quick-connect fills a valid Ollama/Hermes/OpenClaw backend from a Hub base URL
 - [ ] Manually smoke-tested in the Even Hub simulator against at least one live backend (recommend Ollama)
-- [ ] Recapture phone screenshots `01`, `03`, and `06` for the 0.5.4 mic UI and compare the other frames with the packaged candidate
+- [x] Recapture phone screenshots `01`, `03`, and `06` from the 0.5.4 production Vite build in the simulator; compare HUD frames `02`, `04`, and `05` against fresh simulator captures
+- [ ] Compare all six listing screenshots with the packaged beta before public review, including `04` after the prompt HUD fix
 - [ ] Privacy policy URL and all portal listing fields accepted by the publisher portal
 - [ ] Root double-tap shows Even Hub's system exit confirmation on G2; active permission prompt still approves
 - [ ] 0.5.4 packaged beta checks and screenshot review recorded with package digest, phone, G2 firmware and Even Hub version
@@ -345,7 +346,16 @@ phone microphone and exceeds the current CLI tagline limit.
 - `icon-512.png`, `icon-192.png`, `icon-128.png`, `icon-64.png` — derived sizes
 - `icon-512.png` is also bundled inside the `.ehpk` at `dist/icon.png`
 
-**Screenshots** (in `ci-glasses-app/assets/screenshots/`) — recaptured 2026-09-28 from the 0.5.2 build (`vite build`, served with `vite preview`) on the Companion teal-navy surface (canon `@companionintelligence/tokens`, dark), replacing the earlier near-black set. `05`/`06` stream a fixed, accurate answer from a small deterministic OpenAI-compatible mock (word by word, exactly like a real backend) so they are reproducible; everything else is the app as-is. The old `07-beta1-settings.png` is gone on purpose — it showed a private Tailscale address.
+**Screenshots** (in `ci-glasses-app/assets/screenshots/`) — phone frames
+`01`, `03`, and `06` were recaptured 2026-12-15 from the 0.5.4 production Vite
+build in Even Hub simulator 0.7.3. Fresh HUD captures `02`, `04`, and `05`
+matched the existing RGBA files pixel for pixel in that build and were retained.
+`06` streams a fixed answer from a local deterministic OpenAI-compatible mock;
+it is not a live backend result. These screenshots are simulator evidence only,
+not packaged beta or G2 hardware evidence. The old `07-beta1-settings.png` is
+gone because it showed a private Tailscale address. Preview HUD PNGs against a
+dark background or inspect their alpha channel; transparent pixels can
+otherwise appear as a solid green frame.
 
 | File | What it shows | Source |
 |---|---|---|
