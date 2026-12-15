@@ -8,10 +8,11 @@ End-to-end guide for shipping `ci-glasses-app` to the Even Hub portal. The compa
 
 Everything runs on your Mac, in Terminal. Steps marked **(you)** need your Even
 Realities account or the portal UI and cannot be done by a script or an agent.
-The locked `evenhub-cli` (0.1.13) has `login`, `init`, `pack` and `qr` — **no
-upload or `publish` command** — so in this runbook the upload is a manual step in
-the portal. Releases from 0.2.0 add `create` and `upload`; this runbook has not
-been tried with them, and public review and publishing stay in the portal.
+The locked `evenhub-cli` (0.1.13) packs the app; it has `login`, `init`, `pack`
+and `qr`, but no `upload` command. The newer 0.3.1 CLI has `create` and `upload`.
+This runbook uses the locked packer for reproducibility and the developer portal
+for the listing, beta testing, public review, and publishing. CLI upload has not
+been tested with our publisher account.
 
 **Prerequisites:** Node 20.19+ (what CI uses), `gh` logged in (`gh auth status`) —
 `@companionintelligence/*` packages come from the private GitHub Packages
@@ -74,7 +75,7 @@ if in doubt, continue and let the portal validate).
 ```bash
 rm -f ci-companion.ehpk
 npm run pack:ehpk
-ls -lh ci-companion.ehpk      # ~165 KB for 0.5.2; gitignored on purpose
+ls -lh ci-companion.ehpk      # around 165 KB; gitignored on purpose
 open -R ci-companion.ehpk     # reveal it in Finder
 ```
 
@@ -120,10 +121,21 @@ In the portal: sign in → **Apps** → **New** (first release) or your existing
 CI Companion → upload `ci-companion.ehpk`. Fill the listing from
 [`docs/store-listing.md`](docs/store-listing.md) — name, tagline, description,
 categories, the six screenshots from `ci-glasses-app/assets/screenshots/` in
-order, icon `ci-glasses-app/assets/icons/icon-1024.png`, and the "Release notes"
-block for this version. Submit for review. (Button and menu labels here are from the
-existing notes, not a fresh walkthrough of the portal — expect small wording
-differences.)
+order, icon `ci-glasses-app/assets/icons/icon-1024.png`, developer contact,
+privacy policy URL, permission details, and the "Release notes" block for this
+version. If the portal asks for foreground and background icon layers, prepare
+and verify those assets before submitting. (Button and menu labels here are
+from existing notes, not a fresh walkthrough of the portal.)
+
+Before requesting public review, complete Even Hub's on-device beta checks:
+lock and unlock the phone for five minutes, relaunch after another Even Hub app,
+exercise microphone capture and cancellation, prompt approval and denial, and
+verify that a double-tap on the root page shows the Even Hub system exit
+confirmation. Confirm the listing screenshots against the submitted package.
+Record the tested phone, G2 firmware, Even Hub version, package digest, and
+results. No G2 beta run has been recorded for 0.5.3; public review submission
+must wait for this evidence and publisher account sign-in. See the
+[Even Hub submission guidelines](https://hub.evenrealities.com/docs/ship/app-submission).
 
 ### 8. After the portal accepts it
 
@@ -155,7 +167,7 @@ git push --tags
 
 ## Pre-flight checklist
 
-- [ ] `npm test` passes (currently 185 tests)
+- [ ] `npm test` passes
 - [ ] `npm run typecheck` clean
 - [ ] `npm run build` produces `dist/` with `index.html`, JS, CSS
 - [ ] `app.json` version bumped (semver) — currently `0.5.3`
@@ -165,6 +177,9 @@ git push --tags
 - [ ] CI-Hub quick-connect fills a valid Ollama/Hermes/OpenClaw backend from a Hub base URL
 - [ ] Manually smoke-tested in the Even Hub simulator against at least one live backend (recommend Ollama)
 - [x] Store-listing screenshots recaptured on the current brand (0.5.2 set — see "Screenshots" below)
+- [ ] Privacy policy URL and all portal listing fields accepted by the publisher portal
+- [ ] Root double-tap shows Even Hub's system exit confirmation on G2; active permission prompt still approves
+- [ ] 0.5.3 beta checks and screenshot review recorded with package digest and device details
 
 ---
 

@@ -8,7 +8,7 @@
  *  2. Release → STT transcribes audio
  *  3. Transcribed text sent to AI backend via ApiAdapter (streaming)
  *  4. Streamed response rendered on G2 display in real-time
- *  5. Ring tap navigates pages; double-tap clears conversation
+ *  5. Ring tap navigates pages; root double-tap opens Even Hub's exit confirmation
  */
 
 // Self-hosted Manrope (variable weight axis, the CI canon sans). Bundled woff2 is emitted as a
@@ -34,6 +34,7 @@ import { TTSPlayer } from './audio/TTSPlayer.ts';
 import { WhisperSTT } from './stt/WhisperSTT.ts';
 import { WebSpeechSTT } from './stt/WebSpeechSTT.ts';
 import { GlassesRenderer } from './glasses/GlassesRenderer.ts';
+import { handleRootDoubleTap } from './glasses/RootGesture.ts';
 import { StatusBar } from './ui/StatusBar.ts';
 import { ChatView } from './ui/ChatView.ts';
 import { SettingsView, type AuthPanel } from './ui/SettingsView.ts';
@@ -281,31 +282,15 @@ async function main(): Promise<void> {
         }
       }
 
-      // Double-click — APPROVE active prompt if one is showing (a double-tap
-      // is a deliberate gesture, unlikely to happen by accident), else clear
-      // the conversation.
+      // Double-click — APPROVE an active prompt with a deliberate gesture;
+      // otherwise open the Even Hub system exit confirmation on the root page.
       if (
         listEvt?.eventType === OsEventTypeList.DOUBLE_CLICK_EVENT ||
         textEvt?.eventType === OsEventTypeList.DOUBLE_CLICK_EVENT
       ) {
-        if (activePrompt) {
-          await respondToPrompt(activePrompt.approveOption, '✅ Approved');
-        } else {
-          currentAbortController?.abort();
-          currentAbortController = null;
-          // A dropped local fetch no longer stops the hub's turn on its own
-          // (it may be reconnected to instead) — tell it explicitly so a
-          // still-running coding-agent subprocess doesn't keep burning
-          // tokens/tools after the user has cleared the conversation.
-          void adapter.cancelSession(sessionId);
-          adapter.clearHistory();
-          chatView.addMessage({
-            role: 'system',
-            content: 'Conversation cleared.',
-            timestamp: new Date(),
-          });
-          await renderer?.showStatus('Conversation cleared');
-        }
+        await handleRootDoubleTap(activeBridge, activePrompt, (optionId) =>
+          respondToPrompt(optionId, '✅ Approved')
+        );
       }
 
       // Scroll up → previous page

@@ -16,6 +16,7 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 | **Categories** | Productivity · Developer Tools |
 | **Supported languages** | English (`en`) |
 | **Support URL** | <https://ci.computer/support> |
+| **Privacy policy URL** | <https://github.com/companionintelligence/CI-Even-Realities/blob/main/docs/privacy.md> |
 
 ## Short name / tagline
 
@@ -42,8 +43,10 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 > • **Coding agents** — Claude Code or Codex CLI, via the source-available `agent-hub`
 > • **OpenClaw** Gateway
 >
-> Your prompts go only to the backend you configure, and sign-in goes only to the
-> CI-Portal issuer you set. Source-available (PolyForm Noncommercial); the glasses app sends no telemetry.
+> Your prompts go to the backend you configure; optional Companion Memory also
+> sends conversation content to the Memory service connected to that backend.
+> Sign-in goes to the issuer you set. Source-available (PolyForm Noncommercial);
+> the glasses app includes no analytics or telemetry client.
 
 ## Permissions (user-visible justifications)
 
@@ -51,6 +54,10 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 |---|---|
 | `g2-microphone` | Capture voice queries from the G2 glasses for speech-to-text transcription. |
 | `network` | Sign in with Companion Intelligence (CI-Portal OIDC) and send transcribed prompts to your configured AI backend (CI-Hub Ollama/Hermes/OpenClaw, agent-hub on LAN, OpenAI, or any OpenAI-compatible URL) and stream the response. |
+
+Optional Web Speech mode uses the phone's speech-recognition provider, which
+may process audio on its servers. The [app privacy disclosure](privacy.md)
+explains this and the configured backend and Memory data flows.
 
 ## Icon assets (`ci-glasses-app/assets/icons/`)
 
@@ -60,7 +67,8 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 
 ## Screenshots (`ci-glasses-app/assets/screenshots/`)
 
-Recaptured for 0.5.2 on the Companion teal-navy surface (see [`../PUBLISHING.md`](../PUBLISHING.md#how-the-screenshots-were-captured) for how).
+Recaptured for 0.5.2 on the Companion teal-navy surface and reused for 0.5.3;
+the phone screens shown here have not changed (see [`../PUBLISHING.md`](../PUBLISHING.md#how-the-screenshots-were-captured) for how).
 
 | File | What it shows |
 |---|---|
@@ -75,6 +83,9 @@ Recaptured for 0.5.2 on the Companion teal-navy surface (see [`../PUBLISHING.md`
 
 - Fixed microphone cleanup after a failed stop or cancellation.
 - Isolated development backend overrides from saved API keys and Portal sign-in tokens.
+- A double-tap on the main glasses screen now opens Even Hub's system exit
+  confirmation. When an agent permission prompt is showing, double-tap still
+  approves that prompt.
 
 ## Release notes — 0.5.2 (previous)
 
