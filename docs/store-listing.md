@@ -69,10 +69,16 @@ explains this and the configured backend and Memory data flows.
 
 ## Screenshots (`ci-glasses-app/assets/screenshots/`)
 
-The current screenshots were captured for 0.5.2. The phone hint and Speech-to-Text
-settings change in 0.5.4, so recapture `01`, `03`, and `06` from the packaged
-candidate before review. The other frames also need a final visual comparison
-with that candidate (see [`../PUBLISHING.md`](../PUBLISHING.md#how-the-screenshots-were-captured)).
+Phone screenshots `01`, `03`, and `06` were recaptured on 2026-12-15 from the
+0.5.4 production Vite build in Even Hub simulator 0.7.3. `06` used a local,
+deterministic OpenAI-compatible response; it does not show a live backend.
+Fresh simulator captures of HUD frames `02`, `04`, and `05` matched the existing
+files pixel for pixel, so those files were retained. These are simulator
+screenshots, not evidence that the packaged beta works on a phone and G2.
+See [`../PUBLISHING.md`](../PUBLISHING.md#how-the-screenshots-were-captured)
+for the capture procedure. The HUD PNGs use RGBA transparency: preview them
+against a dark background or inspect their alpha channel before judging the
+display content.
 
 | File | What it shows |
 |---|---|
@@ -82,6 +88,15 @@ with that candidate (see [`../PUBLISHING.md`](../PUBLISHING.md#how-the-screensho
 | `04-hud-prompt.png` | Permission-prompt card on the HUD |
 | `05-hud-stream.png` | Streamed answer paginated on the HUD |
 | `06-chat-with-response.png` | Full webview after a streamed answer, with glasses preview |
+
+Before store review, install the packaged build through the **Beta** channel
+with an **Active tester invitation** and record the package digest, phone,
+G2 firmware, Even Hub version, and a clean boot console. Test G2 and phone
+microphone permission denial and recovery; keep the phone locked for five
+minutes while checking capture, G2 reply text, and optional phone audio;
+cancel the exit dialog and reopen the G2 mic; then exit and relaunch the
+first-party app and confirm HUD text and image updates. QR Local Testing and
+these simulator screenshots do not establish those beta results.
 
 ## Release notes — 0.5.4
 
