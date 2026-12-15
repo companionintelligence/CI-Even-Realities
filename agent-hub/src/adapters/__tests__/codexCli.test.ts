@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
+import { spawn } from 'node:child_process';
 import { CodexCliAdapter } from '../codexCli.ts';
 import type { ChatRequest, SessionContext } from '../Adapter.ts';
 import type { AgentEvent } from '../../events.ts';
 
 /** Minimal fake `ChildProcessWithoutNullStreams` driven by the test. */
 class FakeChild extends EventEmitter {
-  stdin = { write: vi.fn() };
+  stdin = { end: vi.fn() };
   stdout = new EventEmitter();
   stderr = new EventEmitter();
   killed = false;
@@ -71,8 +72,9 @@ describe('CodexCliAdapter', () => {
     const { events, done } = pump(adapter.run(req(), ctx()));
 
     await vi.waitFor(() => expect(spawned).toHaveLength(1));
-    spawned[0]!.emitLine({ type: 'text', text: 'hello' });
-    spawned[0]!.emitLine({ type: 'done' });
+    spawned[0]!.emitLine({ type: 'thread.started', thread_id: 'thread-1' });
+    spawned[0]!.emitLine({ type: 'item.completed', item: { id: 'item-1', type: 'agent_message', text: 'hello' } });
+    spawned[0]!.emitLine({ type: 'turn.completed' });
     await done;
 
     expect(events).toEqual([
@@ -80,54 +82,64 @@ describe('CodexCliAdapter', () => {
       { type: 'text', delta: 'hello' },
       { type: 'agent_status', kind: 'done' },
     ]);
+    expect(spawn).toHaveBeenCalledWith('codex',
+      ['exec', '--json', '--sandbox', 'read-only', '-'],
+      expect.objectContaining({ cwd: '/tmp' }));
+    expect(spawned[0]!.stdin.end).toHaveBeenCalledWith('hi');
   });
 
-  it('reuses the same subprocess across two turns of the same session', async () => {
+  it('resumes the Codex thread in a new process on the second turn', async () => {
     const adapter = new CodexCliAdapter({ binary: 'codex', cwd: '/tmp' });
     const first = pump(adapter.run(req('one'), ctx()));
     await vi.waitFor(() => expect(spawned).toHaveLength(1));
-    spawned[0]!.emitLine({ type: 'done' });
+    spawned[0]!.emitLine({ type: 'thread.started', thread_id: 'thread-1' });
+    spawned[0]!.emitLine({ type: 'turn.completed' });
     await first.done;
 
     const second = pump(adapter.run(req('two'), ctx()));
-    spawned[0]!.emitLine({ type: 'done' });
+    await vi.waitFor(() => expect(spawned).toHaveLength(2));
+    spawned[1]!.emitLine({ type: 'turn.completed' });
     await second.done;
 
-    expect(spawned).toHaveLength(1);
+    expect(spawn).toHaveBeenLastCalledWith('codex',
+      ['exec', 'resume', '--json', '-c', 'sandbox_mode="read-only"', 'thread-1', '-'],
+      expect.objectContaining({ cwd: '/tmp' }));
+    expect(spawned[1]!.stdin.end).toHaveBeenCalledWith('two');
   });
 
-  it('permission-prompt round trip: prompt surfaces, approve() writes the response', async () => {
+  it('keeps an event that arrives after a heartbeat before the next read', async () => {
+    vi.useFakeTimers();
+    const adapter = new CodexCliAdapter({
+      binary: 'codex', cwd: '/tmp', heartbeatIntervalMs: 20,
+    });
+    const iter = adapter.run(req(), ctx())[Symbol.asyncIterator]();
+    expect((await iter.next()).value).toEqual({ type: 'agent_status', kind: 'thinking' });
+
+    const heartbeat = iter.next();
+    await vi.advanceTimersByTimeAsync(20);
+    expect((await heartbeat).value).toEqual({ type: 'agent_status', kind: 'executing' });
+
+    // The caller has not requested the next event yet. It must be queued, not
+    // delivered into the heartbeat's timed-out resolver and lost.
+    spawned[0]!.emitLine({
+      type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'ready' },
+    });
+    spawned[0]!.emitLine({ type: 'turn.completed' });
+    expect((await iter.next()).value).toEqual({ type: 'text', delta: 'ready' });
+    expect((await iter.next()).value).toEqual({ type: 'agent_status', kind: 'done' });
+  });
+
+  it('never claims an interactive approval succeeded in exec mode', async () => {
     const adapter = new CodexCliAdapter({ binary: 'codex', cwd: '/tmp' });
     const { events, done } = pump(adapter.run(req(), ctx()));
     await vi.waitFor(() => expect(spawned).toHaveLength(1));
     const child = spawned[0]!;
 
-    child.emitLine({
-      type: 'approval_request',
-      id: 'codex-req-1',
-      tool: 'Bash',
-      summary: 'rm -rf tmp/',
-    });
-
-    await vi.waitFor(() =>
-      expect(events.some((e) => e.type === 'permission_prompt')).toBe(true)
-    );
-    const prompt = events.find((e) => e.type === 'permission_prompt') as Extract<
-      AgentEvent,
-      { type: 'permission_prompt' }
-    >;
-
-    const ok = await adapter.approve('s1', prompt.id, 'deny');
-    expect(ok).toBe(true);
-    const written = child.stdin.write.mock.calls.map((c) => JSON.parse(c[0] as string));
-    expect(written).toContainEqual({
-      type: 'permission_response',
-      id: 'codex-req-1',
-      approved: false,
-    });
-
-    child.emitLine({ type: 'done' });
+    expect(await adapter.approve()).toBe(false);
+    child.emitLine({ type: 'approval_request' });
     await done;
+    expect(events.at(-1)).toMatchObject({ type: 'error' });
+    expect(events.some((event) => event.type === 'permission_prompt')).toBe(false);
   });
 
   it('yields an error when the subprocess exits without a done status', async () => {
@@ -140,7 +152,7 @@ describe('CodexCliAdapter', () => {
     spawned[0]!.emit('exit');
     await done;
 
-    expect(events.at(-1)).toEqual({ type: 'error', message: 'codex subprocess exited' });
+    expect(events.at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('before turn.completed') });
   });
 
   it('kills the subprocess and yields an error on inactivity timeout', async () => {

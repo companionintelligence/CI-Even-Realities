@@ -26,6 +26,8 @@ export interface PortalVerifierOptions {
   issuer: string;
   jwksUri: string;
   audience: string;
+  /** Only tokens for this Portal account may control the local hub. */
+  subject: string;
 }
 
 export class PortalTokenVerifier {
@@ -59,18 +61,24 @@ export class PortalTokenVerifier {
 
   async verify(token: string): Promise<VerifyResult> {
     if (!this.opts.enabled) return { ok: false, error: 'oidc_disabled' };
+    if (!this.opts.subject || this.audiences.length === 0) {
+      return { ok: false, error: 'oidc_owner_or_audience_unconfigured' };
+    }
     try {
       const { payload } = await jwtVerify(token, this.getKey() as JWTVerifyGetKey, {
         issuer: this.opts.issuer,
-        audience: this.audiences.length ? this.audiences : undefined,
+        audience: this.audiences,
       });
+      if (payload.sub !== this.opts.subject) {
+        return { ok: false, error: 'subject_mismatch' };
+      }
       const email =
         typeof (payload as Record<string, unknown>)['email'] === 'string'
           ? ((payload as Record<string, unknown>)['email'] as string)
           : undefined;
       return {
         ok: true,
-        sub: typeof payload.sub === 'string' ? payload.sub : undefined,
+        sub: payload.sub,
         email,
       };
     } catch (e) {
@@ -86,5 +94,6 @@ export function makePortalVerifier(cfg: HubConfig): PortalTokenVerifier {
     issuer: cfg.portalIssuer,
     jwksUri: cfg.portalJwksUri,
     audience: cfg.portalAudience,
+    subject: cfg.portalOwnerSub,
   });
 }

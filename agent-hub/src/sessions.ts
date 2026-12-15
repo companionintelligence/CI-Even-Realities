@@ -9,18 +9,27 @@
 
 import type { Adapter } from './adapters/Adapter.ts';
 
-const sessions = new Map<string, Adapter>();
+interface SessionBinding {
+  adapter: Adapter;
+  principal: string;
+}
 
-export function bindSession(sessionId: string, adapter: Adapter): void {
-  sessions.set(sessionId, adapter);
+const sessions = new Map<string, SessionBinding>();
+
+export function bindSession(sessionId: string, adapter: Adapter, principal = 'dev'): void {
+  sessions.set(sessionId, { adapter, principal });
 }
 
 export function getSession(sessionId: string): Adapter | undefined {
-  return sessions.get(sessionId);
+  return sessions.get(sessionId)?.adapter;
+}
+
+export function getSessionPrincipal(sessionId: string): string | undefined {
+  return sessions.get(sessionId)?.principal;
 }
 
 export function dropSession(sessionId: string): void {
-  const a = sessions.get(sessionId);
+  const a = sessions.get(sessionId)?.adapter;
   if (a?.dispose) void a.dispose(sessionId);
   sessions.delete(sessionId);
 }

@@ -9,24 +9,26 @@ let publicKey: KeyLike;
 
 async function mint(
   claims: Record<string, unknown>,
-  opts: { issuer?: string; audience?: string; expiresIn?: string } = {}
+  opts: { issuer?: string; audience?: string; subject?: string; expiresIn?: string } = {}
 ): Promise<string> {
   return new SignJWT(claims)
     .setProtectedHeader({ alg: 'EdDSA' })
     .setIssuer(opts.issuer ?? ISSUER)
     .setAudience(opts.audience ?? 'ci-hub')
+    .setSubject(opts.subject ?? 'owner-1')
     .setIssuedAt()
     .setExpirationTime(opts.expiresIn ?? '5m')
     .sign(privateKey);
 }
 
-function verifier(over: Partial<{ enabled: boolean; issuer: string; audience: string }> = {}) {
+function verifier(over: Partial<{ enabled: boolean; issuer: string; audience: string; subject: string }> = {}) {
   return new PortalTokenVerifier(
     {
       enabled: over.enabled ?? true,
       issuer: over.issuer ?? ISSUER,
       jwksUri: 'https://unused.example/jwks',
       audience: over.audience ?? 'ci-hub,ci-even,ci-server',
+      subject: over.subject ?? 'owner-1',
     },
     publicKey // key override — no network
   );
@@ -58,6 +60,17 @@ describe('PortalTokenVerifier', () => {
     const token = await mint({}, { audience: 'some-other-app' });
     const res = await verifier().verify(token);
     expect(res.ok).toBe(false);
+  });
+
+  it('rejects a valid token for another Portal account', async () => {
+    const token = await mint({}, { subject: 'other-user' });
+    expect(await verifier().verify(token)).toMatchObject({ ok: false, error: 'subject_mismatch' });
+  });
+
+  it('fails closed without an owner or audience', async () => {
+    const token = await mint({});
+    expect(await verifier({ subject: '' }).verify(token)).toMatchObject({ ok: false });
+    expect(await verifier({ audience: '' }).verify(token)).toMatchObject({ ok: false });
   });
 
   it('accepts any of the comma-separated audiences', async () => {

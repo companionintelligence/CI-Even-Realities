@@ -15,7 +15,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import type { Adapter, BackendKind, ChatRequest } from './adapters/Adapter.ts';
 import { writeSSEHead } from './sse.ts';
-import { bindSession, getSession } from './sessions.ts';
+import { bindSession, getSession, getSessionPrincipal } from './sessions.ts';
 import { startTurn, getTurn, cancelTurn } from './streamBuffer.ts';
 import type { HubConfig } from './config.ts';
 import { makePortalVerifier, type PortalTokenVerifier } from './auth.ts';
@@ -36,6 +36,17 @@ export interface RouterDeps {
   defaultKind?: BackendKind;
   /** Optional override (tests inject a locally-keyed verifier). */
   verifier?: PortalTokenVerifier;
+}
+
+interface AuthContext {
+  principal: string;
+  /** Null means unrestricted (loopback development or the static hub token). */
+  allowedKinds: ReadonlySet<BackendKind> | null;
+}
+
+function forbidden(res: ServerResponse): void {
+  res.writeHead(403, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ error: 'forbidden' }));
 }
 
 /** Normalize deps to a registry + default kind, supporting the single-adapter form. */
@@ -201,18 +212,19 @@ export function makeRouter(deps: RouterDeps) {
       return;
     }
 
-    if (!(await authorized(req, deps.config, verifier))) {
+    const auth = await authorized(req, deps.config, verifier);
+    if (!auth) {
       res.writeHead(401, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'unauthorized' }));
       return;
     }
 
     if (method === 'POST' && url === '/v1/chat/completions') {
-      return handleChatCompletions(req, res, registry, defaultKind, deps.config);
+      return handleChatCompletions(req, res, registry, defaultKind, deps.config, auth);
     }
 
     if (method === 'GET' && url.startsWith('/v1/chat/completions/stream')) {
-      return handleResumeStream(req, res);
+      return handleResumeStream(req, res, auth);
     }
 
     if (method === 'POST' && url === '/v1/audio/transcriptions') {
@@ -221,12 +233,18 @@ export function makeRouter(deps: RouterDeps) {
 
     const approveMatch = url.match(/^\/v1\/sessions\/([^/]+)\/approve$/);
     if (method === 'POST' && approveMatch) {
-      return handleApprove(req, res, deps, decodeURIComponent(approveMatch[1]!));
+      return handleApprove(req, res, auth, decodeURIComponent(approveMatch[1]!));
     }
 
     const cancelMatch = url.match(/^\/v1\/sessions\/([^/]+)\/cancel$/);
     if (method === 'POST' && cancelMatch) {
-      const ok = cancelTurn(decodeURIComponent(cancelMatch[1]!));
+      const sessionId = decodeURIComponent(cancelMatch[1]!);
+      const principal = getSessionPrincipal(sessionId);
+      if (principal && principal !== auth.principal) {
+        forbidden(res);
+        return;
+      }
+      const ok = principal ? cancelTurn(sessionId) : false;
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok }));
       return;
@@ -246,18 +264,25 @@ async function authorized(
   req: IncomingMessage,
   cfg: HubConfig,
   verifier: PortalTokenVerifier
-): Promise<boolean> {
+): Promise<AuthContext | undefined> {
   const header =
     typeof req.headers['authorization'] === 'string'
       ? req.headers['authorization']
       : '';
-  if (!cfg.authToken && !verifier.enabled) return true;
-  if (cfg.authToken && header === `Bearer ${cfg.authToken}`) return true;
+  if (!cfg.authToken && !verifier.enabled) return { principal: 'dev', allowedKinds: null };
+  if (cfg.authToken && header === `Bearer ${cfg.authToken}`) {
+    return { principal: 'static', allowedKinds: null };
+  }
   if (verifier.enabled && header.startsWith('Bearer ')) {
     const result = await verifier.verify(header.slice(7));
-    if (result.ok) return true;
+    if (result.ok && result.sub) {
+      return {
+        principal: `portal:${result.sub}`,
+        allowedKinds: new Set(cfg.portalAllowedKinds),
+      };
+    }
   }
-  return false;
+  return undefined;
 }
 
 async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
@@ -273,7 +298,8 @@ async function handleChatCompletions(
   res: ServerResponse,
   registry: Map<BackendKind, Adapter>,
   defaultKind: BackendKind,
-  cfg: HubConfig
+  cfg: HubConfig,
+  auth: AuthContext
 ): Promise<void> {
   let body: ChatRequest;
   try {
@@ -289,6 +315,18 @@ async function handleChatCompletions(
   const selection = selectAdapter(body, registry, defaultKind);
   let adapter = selection.adapter;
   body = selection.body;
+
+  // A Portal login proves identity, not permission to run arbitrary local
+  // tools. Enforce this after 'auto' routing so an address prefix cannot
+  // escape the configured capability set. Memory augmentation is a separate
+  // capability even when the chosen chat backend is otherwise allowed.
+  if (auth.allowedKinds && (
+    !auth.allowedKinds.has(adapter.kind) ||
+    (body.metadata?.['use_memory'] === true && !auth.allowedKinds.has('memory'))
+  )) {
+    forbidden(res);
+    return;
+  }
 
   // Memory as a layer: a request flagged `metadata.use_memory === true` gets
   // CI-Server recall prepended and its finished turn written back, whatever
@@ -310,7 +348,12 @@ async function handleChatCompletions(
       ? (body.metadata['session_id'] as string)
       : null;
   const sessionId = metaSessionId ?? randomUUID();
-  bindSession(sessionId, adapter);
+  const existingPrincipal = getSessionPrincipal(sessionId);
+  if (existingPrincipal && existingPrincipal !== auth.principal) {
+    forbidden(res);
+    return;
+  }
+  bindSession(sessionId, adapter, auth.principal);
 
   const ac = new AbortController();
 
@@ -409,10 +452,21 @@ async function handleChatCompletions(
  */
 async function handleResumeStream(
   req: IncomingMessage,
-  res: ServerResponse
+  res: ServerResponse,
+  auth: AuthContext
 ): Promise<void> {
   const parsed = new URL(req.url ?? '', 'http://internal');
   const sessionId = parsed.searchParams.get('session_id') ?? '';
+  const principal = getSessionPrincipal(sessionId);
+  if (!principal) {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'no_active_turn' }));
+    return;
+  }
+  if (principal !== auth.principal) {
+    forbidden(res);
+    return;
+  }
   const afterRaw = parsed.searchParams.get('after');
   const afterNum = afterRaw !== null ? Number(afterRaw) : NaN;
   const after = Number.isFinite(afterNum) ? afterNum : -1;
@@ -439,9 +493,19 @@ async function handleResumeStream(
 async function handleApprove(
   req: IncomingMessage,
   res: ServerResponse,
-  _deps: RouterDeps,
+  auth: AuthContext,
   sessionId: string
 ): Promise<void> {
+  const principal = getSessionPrincipal(sessionId);
+  if (!principal) {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'no_session' }));
+    return;
+  }
+  if (principal !== auth.principal) {
+    forbidden(res);
+    return;
+  }
   let body: { prompt_id?: string; option_id?: string };
   try {
     body = await readJsonBody(req);

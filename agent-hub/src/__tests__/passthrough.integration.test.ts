@@ -29,6 +29,8 @@ const BASE_CFG: HubConfig = {
   portalIssuer: 'https://hub.ci.computer',
   portalJwksUri: 'https://hub.ci.computer/api/auth/jwks',
   portalAudience: 'ci-hub,ci-even,ci-server',
+  portalOwnerSub: '',
+  portalAllowedKinds: ['openai', 'local-llm', 'memory', 'hermes', 'openclaw'],
 };
 
 /** Spin up a fake downstream that streams the supplied chunks as SSE. */
