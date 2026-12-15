@@ -1,18 +1,17 @@
 # Publishing — Even Hub App Store
 
-End-to-end guide for shipping `ci-glasses-app` to the Even Hub portal. The companion `agent-hub` is **not** distributed through the portal — it's a separate Node service users run on their LAN.
+End-to-end guide for packaging `ci-glasses-app`, testing a beta on G2, and submitting it to Even Hub. The companion `agent-hub` is a separate Node service users run on their LAN.
 
 ---
 
 ## Release runbook (macOS)
 
-Everything runs on your Mac, in Terminal. Steps marked **(you)** need your Even
-Realities account or the portal UI and cannot be done by a script or an agent.
-The locked `evenhub-cli` (0.1.13) packs the app; it has `login`, `init`, `pack`
-and `qr`, but no `upload` command. The newer 0.3.1 CLI has `create` and `upload`.
-This runbook uses the locked packer for reproducibility and the developer portal
-for the listing, beta testing, public review, and publishing. CLI upload has not
-been tested with our publisher account.
+Run these commands on your Mac. The project locks `evenhub-cli` 0.1.13 for
+reproducible packaging. Its CLI has no `upload` command. The verified 0.3.1 CLI
+supports account checks, app creation, upload, beta assignment, and tester
+management. Use that version separately for distribution; public review and
+publishing still happen in the developer portal. CLI upload has not been tested
+with our publisher account.
 
 **Prerequisites:** Node 20.19+ (what CI uses), `gh` logged in (`gh auth status`) —
 `@companionintelligence/*` packages come from the private GitHub Packages
@@ -48,27 +47,33 @@ defined" warnings for `--primary`, `--destructive`, `--radius-*` etc.: the gate
 does not follow the `@import` of the token package, and
 `src/ui/__tests__/theme-tokens.test.ts` is what actually checks those names.
 
-### 4. Log in to Even Hub (you)
+### 4. Sign in to the publisher account
 
 ```bash
-npx evenhub login -e you@example.com
+npm exec --yes --package=@evenrealities/evenhub-cli@0.3.1 -- evenhub login -e you@example.com
+npm exec --yes --package=@evenrealities/evenhub-cli@0.3.1 -- evenhub self-check
 ```
 
-Use the email of your Even Realities developer account and follow the prompts.
-Credentials are stored locally by the CLI. Confirm with step 5 — `pack --check`
-fails with "Not authenticated" if the login didn't take.
+Use the account signed in to the Even Realities phone app and follow the login
+prompts. `self-check` confirms the publisher identity and role. Then inspect
+whether this package already exists on that account:
 
-### 5. Check the package id
+```bash
+npm exec --yes --package=@evenrealities/evenhub-cli@0.3.1 -- evenhub ls com.companionintelligence.ciglasses --verbose
+```
+
+An existing app takes the `upload` path in step 7. A missing app takes `create`.
+Do not create a duplicate under another publisher account.
+
+### 5. Check the package ID (optional)
 
 ```bash
 npm run pack:check
 ```
 
-This builds, then runs `evenhub pack … --check`, which the CLI documents as
-"check if the package id is available". `com.companionintelligence.ciglasses`
-is our id. If you already uploaded an earlier version, the id may report as
-taken by you; that is expected for an *update* (not verified against the CLI —
-if in doubt, continue and let the portal validate).
+This builds, then asks whether `com.companionintelligence.ciglasses` is
+available. A taken ID is expected if this publisher already owns the app; use
+the authenticated `ls` result above to select `upload` or `create`.
 
 ### 6. Build the package
 
@@ -107,35 +112,61 @@ keep the file you submitted and the commit it was built from.
 
 Download `ci-companion.ehpk` from the draft release (or, after a dry run,
 `gh run download <run-id> --repo companionintelligence/CI-Even-Realities --name ci-companion-ehpk`)
-and carry on with step 7. `ci.yml` uploads the same artifact on every run. The
+and carry on with step 7. Check its SHA-256 against the release asset digest,
+its four-byte `EHPK` header, and the release target commit. `ci.yml` uploads
+the same artifact on every run. The
 repository is public, so any signed-in GitHub user can download these artifacts.
 
-### 7. Upload (you)
+### 7. Upload, assign beta, and prepare the listing
 
 ```bash
-open https://hub.evenrealities.com/hub   # developer console; needs an Even Realities developer login
-open assets/screenshots       # the six store screenshots, ready to drag in
+# Existing app: copy the 0.5.4 release notes into a changelog of at most 500 characters.
+npm exec --yes --package=@evenrealities/evenhub-cli@0.3.1 -- evenhub upload ci-companion.ehpk -m "<0.5.4 changelog>"
+
+# First app only: create the initial draft, then finish the listing in the portal.
+npm exec --yes --package=@evenrealities/evenhub-cli@0.3.1 -- evenhub create ci-companion.ehpk \
+  --name "CI Companion" --tagline "Your Companion AI on Even G2"
+
+# A new upload starts Private. Assign the packaged build to beta.
+npm exec --yes --package=@evenrealities/evenhub-cli@0.3.1 -- evenhub promote 0.5.4 --to beta
+npm exec --yes --package=@evenrealities/evenhub-cli@0.3.1 -- evenhub ls com.companionintelligence.ciglasses --verbose
+npm exec --yes --package=@evenrealities/evenhub-cli@0.3.1 -- evenhub testers
 ```
 
-In the portal: sign in → **Apps** → **New** (first release) or your existing
-CI Companion → upload `ci-companion.ehpk`. Fill the listing from
-[`docs/store-listing.md`](docs/store-listing.md) — name, tagline, description,
-categories, the six screenshots from `ci-glasses-app/assets/screenshots/` in
-order, icon `ci-glasses-app/assets/icons/icon-1024.png`, developer contact,
-privacy policy URL, permission details, and the "Release notes" block for this
-version. If the portal asks for foreground and background icon layers, prepare
-and verify those assets before submitting. (Button and menu labels here are
-from existing notes, not a fresh walkthrough of the portal.)
+When `create` omits `--icon`, the CLI uses a placeholder. Replace it in the
+portal and add the description from [`docs/store-listing.md`](docs/store-listing.md)
+before review. If supplying an icon with the CLI, `assets/icons/icon-1024.png`
+is unsuitable: the CLI requires a PNG no larger than 1 MB, exactly 24×24
+pixels, with only transparent or opaque `#F4F4F4` pixels and visible pixels
+in complete 2×2 blocks. The portal provides an icon canvas for this asset.
+
+A beta install requires **both** a build assigned to beta and an **Active**
+tester membership for the account used by the phone app. If the roster lacks
+that account, invite it with `evenhub testers add phone@example.com`, accept
+the emailed invitation, and confirm `evenhub testers` reports `Active`. Run the
+invitation with the same 0.3.1 CLI:
+
+```bash
+npm exec --yes --package=@evenrealities/evenhub-cli@0.3.1 -- evenhub testers add phone@example.com
+```
+
+Replace `phone@example.com` with the account email shown in the phone app.
+
+In the [developer portal](https://hub.evenrealities.com/hub), fill or review
+the listing from [`docs/store-listing.md`](docs/store-listing.md): six
+screenshots from `ci-glasses-app/assets/screenshots/` in order, icon artwork,
+developer contact, privacy policy URL, permission details, and release notes.
+An approved, published, or in-review listing may require the portal's review
+flow for edits. Do not request public review until packaged beta QA passes.
 
 Before requesting public review, complete [Even Hub's packaged Beta Testing](https://hub.evenrealities.com/docs/test)
-on the actual phone and G2. QR Local Testing does not establish locked-phone behavior:
-lock and unlock the phone for five minutes, relaunch after another Even Hub app,
-exercise both microphones and cancellation, verify reply text on the G2 and
-optional spoken output through the phone after unlock and while locked,
-prompt approval and denial, cancel the root exit confirmation and confirm
-G2 microphone capture plus HUD text updates still work, and
-verify that a double-tap on the root page shows the Even Hub system exit
-confirmation. Confirm the listing screenshots against the submitted package.
+on the actual phone and G2. QR Local Testing does not establish locked-phone
+behavior or reviewer parity. Lock the phone for five minutes; exercise both
+microphones, G2 reply text, optional phone speech, and cancellation. Verify
+root double-tap opens the system exit confirmation, cancel it, then verify G2
+microphone and HUD recovery. Deny each declared permission, relaunch after
+exiting to a first-party app, and check the boot console for errors. Confirm
+the listing screenshots against the packaged build.
 Record the tested phone, G2 firmware, Even Hub version, package digest, and
 results. No G2 beta run has been recorded for 0.5.4; public review submission
 must wait for this evidence and publisher account sign-in. See the
@@ -155,8 +186,8 @@ git push --tags
 
 ### 9. Verify the release on real hardware / phone
 
-1. Install **CI Companion** from Even Hub on the phone (or, before approval,
-   scan `npm run qr` output with the Even Hub app's developer mode).
+1. Install the **CI Companion packaged beta** from Even Hub on the phone using
+   an Active tester account. QR preview is for local iteration only.
 2. Open it: the screen should be the dark teal-navy Companion look with outlined
    quick-prompt chips and a sage accent — not near-black.
 3. Settings → **Sign in with Companion Intelligence** → log in at
@@ -293,36 +324,21 @@ The Even Hub simulator (`evenhub-simulator http://<LAN-IP>:5173`) covers the sam
 
 ---
 
-## Upload to the portal
+## Distribution paths
 
-See [Release runbook (macOS)](#release-runbook-macos) above — steps 4–7. In short:
-`evenhub` has no `publish` command, so you log in with the CLI, build the `.ehpk`
-with `npm run pack:ehpk`, and upload it by hand at the Even Hub developer console,
-<https://hub.evenrealities.com/hub> (sign in with your Even Realities developer account).
+See [Release runbook (macOS)](#release-runbook-macos), steps 4–7. Keep the
+project's locked 0.1.13 packer for the EHPK and use CLI 0.3.1 to upload and
+assign beta once the publisher account is signed in. Use the portal for store
+artwork, privacy information, public review, and publishing.
 
 ---
 
-## Store listing copy (suggested)
+## Store listing copy
 
-Use this as the starting point — the portal accepts plain text + images.
-
-**Short name:** CI Companion
-
-**Tagline:** Talk to any AI — local LLM, OpenClaw, Claude Code, Codex — through your G2 glasses.
-
-**Description:**
-
-> CI Companion turns your Even Realities G2 into a voice-driven front-end for the AI agent of your choice. Long-press the G2 touchbar to ask a question, see the answer stream onto the MicroLED display, and approve agent permission prompts with a double-tap (a single tap denies).
->
-> Bring your own backend:
-> • **OpenAI / Claude / Gemini** via any OpenAI-compatible endpoint
-> • **Local LLMs** through Ollama, vLLM, llama.cpp (Hermes, Llama, Qwen…)
-> • **Coding agents** — Claude Code or Codex CLI, via the source-available `agent-hub` companion service
-> • **OpenClaw** Gateway
->
-> No data goes anywhere except the backend URL you configure. Free, source-available (PolyForm Noncommercial), no account required.
-
-**Categories:** Productivity · Developer Tools
+Use [`docs/store-listing.md`](docs/store-listing.md) for the current 0.5.4
+name, tagline, description, categories, permissions, release notes, and privacy
+policy URL. The previous text in this runbook predates sign-in, Memory, and the
+phone microphone and exceeds the current CLI tagline limit.
 
 **Icon assets** (in `ci-glasses-app/assets/icons/`):
 - `icon-1024.png` — App Store / portal master
@@ -385,7 +401,7 @@ curl -o webview.png http://localhost:9898/api/screenshot/webview
 |---|---|
 | Bug fix / docs | Patch (`0.2.0` → `0.2.1`) |
 | New backend kind / SSE event / settings option | Minor (`0.2.0` → `0.3.0`) |
-| Permission set changes, breaking config migration | Major (`0.2.0` → `1.0.0`) — review burden goes up |
+| Permission set changes | Bump the app version, update disclosures, and validate the permission prompt in packaged beta |
 
 After the portal accepts a build, publish the draft release if the release
 workflow made one ([step 8](#8-after-the-portal-accepts-it)); publishing creates

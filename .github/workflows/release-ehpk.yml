@@ -8,8 +8,9 @@ name: Release .ehpk
 # that file on a DRAFT GitHub release v<version in ci-glasses-app/app.json>,
 # creating the draft if there is none. It attaches only from main or from the
 # tag v<version>, never publishes a release, refuses a version that is already
-# published, and never uploads to Even Hub: evenhub-cli has no publish command
-# (see PUBLISHING.md). A different .ehpk already on the draft is replaced only
+# published, and never uploads to Even Hub. CLI 0.3.1 can upload and assign a
+# beta; public review and publishing remain in the portal (see PUBLISHING.md).
+# A different .ehpk already on the draft is replaced only
 # with replace_asset=true. Do not attach again while a version is in Even Hub
 # review.
 #
@@ -93,7 +94,7 @@ jobs:
             echo
             echo "- Built from \`$GITHUB_REF_NAME\` at \`$GITHUB_SHA\`"
             echo "- sha256 \`$digest\`"
-            echo "- Even Hub: not uploaded. That is a manual step in the portal (PUBLISHING.md)."
+            echo "- Even Hub: not uploaded. Use the publisher account and the CLI 0.3.1 or portal flow in PUBLISHING.md."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload .ehpk
@@ -182,7 +183,7 @@ jobs:
             gh release create "$tag" ci-companion.ehpk \
               --draft --prerelease --target "$GITHUB_SHA" \
               --title "CI Companion $VERSION" \
-              --notes "ci-companion.ehpk ($digest), built by the release-ehpk workflow from commit $GITHUB_SHA. It has not been submitted to Even Hub: upload it by hand (PUBLISHING.md) and publish this draft once the portal accepts it."
+              --notes "ci-companion.ehpk ($digest), built by the release-ehpk workflow from commit $GITHUB_SHA. It has not been submitted to Even Hub: follow PUBLISHING.md for CLI upload and packaged beta QA, then publish this draft once the portal accepts it."
             outcome="Created a draft with ci-companion.ehpk ($digest, commit $GITHUB_SHA)."
           else
             read -r _ old_target old_digest <<< "$found"
