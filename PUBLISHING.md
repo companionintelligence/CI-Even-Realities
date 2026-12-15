@@ -133,7 +133,7 @@ file was built from. The draft is marked pre-release; untick that if this one
 should show as a full release. Otherwise tag by hand:
 
 ```bash
-git tag v0.5.2 -m "CI Companion 0.5.2"
+git tag v0.5.3 -m "CI Companion 0.5.3"
 git push --tags
 ```
 
@@ -158,7 +158,7 @@ git push --tags
 - [ ] `npm test` passes (currently 185 tests)
 - [ ] `npm run typecheck` clean
 - [ ] `npm run build` produces `dist/` with `index.html`, JS, CSS
-- [ ] `app.json` version bumped (semver) — currently `0.5.2`
+- [ ] `app.json` version bumped (semver) — currently `0.5.3`
 - [ ] Backend URL field in Settings defaults to a sensible value (today: `http://localhost:8080`)
 - [ ] `permissions.network.whitelist` is `["*"]` so users can point at their own hub / Ollama / OpenAI URLs **and reach CI-Portal for OIDC sign-in**
 - [ ] "Sign in with Companion Intelligence" (CI-Portal OIDC) reaches the configured issuer; signed-out API-key mode still works
@@ -177,7 +177,7 @@ The portal validates `app.json` against a fixed schema. The current file is:
   "package_id": "com.companionintelligence.ciglasses",
   "edition": "202601",
   "name": "CI Companion",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "min_app_version": "2.2.10",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
