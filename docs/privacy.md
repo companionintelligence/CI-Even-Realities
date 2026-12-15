@@ -23,7 +23,8 @@ questions, use [CI support](https://ci.computer/support).
   for tokens; the app stores its token set on the device through Even Hub bridge
   storage (browser or simulator mode uses local storage). It sends an access
   token to the configured backend when that sign-in mode is selected. API-key
-  mode instead sends the key you enter in Settings.
+  mode instead sends the key configured in Settings (a local placeholder on a
+  fresh install).
 - **Optional Web Speech mode:** If you select Web Speech instead of the default
   Whisper mode, the phone WebView's speech-recognition provider may process
   phone-microphone audio on its own servers. Availability and handling depend
