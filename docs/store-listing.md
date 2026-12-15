@@ -72,9 +72,10 @@ explains this and the configured backend and Memory data flows.
 Phone screenshots `01`, `03`, and `06` were recaptured on 2026-12-15 from the
 0.5.4 production Vite build in Even Hub simulator 0.7.3. `06` used a local,
 deterministic OpenAI-compatible response; it does not show a live backend.
-Fresh simulator captures of HUD frames `02`, `04`, and `05` matched the existing
-files pixel for pixel, so those files were retained. These are simulator
-screenshots, not evidence that the packaged beta works on a phone and G2.
+Fresh simulator captures of HUD frames `02` and `05` matched the existing files
+pixel for pixel, so those files were retained. HUD frame `04` was recaptured
+after replacing its unsupported warning glyph with `ACTION REQUEST`. These are
+simulator screenshots, not evidence that the packaged beta works on a phone and G2.
 See [`../PUBLISHING.md`](../PUBLISHING.md#how-the-screenshots-were-captured)
 for the capture procedure. The HUD PNGs use RGBA transparency: preview them
 against a dark background or inspect their alpha channel before judging the

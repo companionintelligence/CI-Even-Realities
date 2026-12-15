@@ -122,7 +122,7 @@ export class GlassesRenderer {
   /**
    * Display a permission-prompt card on the HUD. Layout (5 lines, monospace):
    *
-   *   ⚠  <tool>                       ← header (truncated to width)
+   *   ACTION REQUEST: <tool>          ← header (truncated to width)
    *   <summary line 1>                ← word-wrapped summary
    *   <summary line 2>
    *
@@ -140,7 +140,8 @@ export class GlassesRenderer {
   }): Promise<void> {
     const approveLabel = card.approveLabel ?? 'Approve';
     const denyLabel = card.denyLabel ?? 'Deny';
-    const header = truncate(`⚠ ${card.tool}`, CHARS_PER_LINE);
+    // The simulator's LVGL font omits U+26A0, so spell out the warning.
+    const header = truncate(`ACTION REQUEST: ${card.tool}`, CHARS_PER_LINE);
     const summaryLines = wordWrap(stripMarkdown(card.summary), CHARS_PER_LINE);
     // Leave room for header + blank line + footer.
     const summaryBudget = Math.max(1, LINES_PER_SCREEN - 3);

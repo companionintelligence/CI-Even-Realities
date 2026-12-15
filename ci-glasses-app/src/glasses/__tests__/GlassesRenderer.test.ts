@@ -30,6 +30,7 @@ describe('displayPromptCard', () => {
     const calls = textContainerUpgrade.mock.calls;
     const sent = calls[calls.length - 1][0].content ?? '';
     const lines = sent.split('\n');
+    expect(lines[0]).toBe('ACTION REQUEST: Bash');
     // Approve must require the deliberate gesture (double-tap); a stray
     // single tap only denies.
     expect(lines[lines.length - 1]).toBe('2×tap: Approve · tap: Deny');

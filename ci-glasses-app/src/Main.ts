@@ -34,6 +34,7 @@ import { MicCapture } from './audio/MicCapture.ts';
 import { TTSPlayer } from './audio/TTSPlayer.ts';
 import { WhisperSTT } from './stt/WhisperSTT.ts';
 import { GlassesRenderer } from './glasses/GlassesRenderer.ts';
+import { submitPromptDecision } from './glasses/PromptDecision.ts';
 import { handleRootDoubleTap } from './glasses/RootGesture.ts';
 import { StatusBar } from './ui/StatusBar.ts';
 import { ChatView } from './ui/ChatView.ts';
@@ -582,33 +583,35 @@ async function main(): Promise<void> {
     // the HUD, but the gesture state machine needs activePrompt to route
     // taps back to respondToPrompt instead of nextPage).
     activePrompt = null;
-    try {
-      const ok = await adapter.approvePrompt(sessionId, prompt.id, optionId);
-      if (ok) {
-        await renderer?.showStatus(hudMsg);
-        chatView.addMessage({
-          role: 'system',
-          content: `${hudMsg} (${prompt.id})`,
-          timestamp: new Date(),
-        });
-      } else {
-        // Hub rejected — surface the actual outcome and let the user retry.
-        activePrompt = prompt;
-        await renderer?.showStatus('❌ failed — 2×tap: approve · tap: deny');
-        chatView.addMessage({
-          role: 'system',
-          content: `❌ Failed to deliver "${optionId}" for ${prompt.id} — retry (2×tap: approve · tap: deny)`,
-          timestamp: new Date(),
-        });
-      }
-    } catch (e) {
-      console.error('approve failed:', e);
-      activePrompt = prompt;
-      const msg = e instanceof Error ? e.message : String(e);
-      await renderer?.showStatus('❌ failed — 2×tap: approve · tap: deny');
+    const result = await submitPromptDecision(
+      () => adapter.approvePrompt(sessionId, prompt.id, optionId),
+      (message) => renderer?.showStatus(message),
+      hudMsg,
+      'Failed - 2x tap: approve / tap: deny'
+    );
+    if (result.kind === 'delivered') {
+      chatView.addMessage({
+        role: 'system',
+        content: `${hudMsg} (${prompt.id})`,
+        timestamp: new Date(),
+      });
+      return;
+    }
+
+    // Hub rejected or threw — retain the prompt so the user can retry.
+    activePrompt = prompt;
+    if (result.kind === 'error') {
+      console.error('approve failed:', result.error);
+      const msg = result.error instanceof Error ? result.error.message : String(result.error);
       chatView.addMessage({
         role: 'system',
         content: `❌ Approve threw: ${msg}`,
+        timestamp: new Date(),
+      });
+    } else {
+      chatView.addMessage({
+        role: 'system',
+        content: `❌ Failed to deliver "${optionId}" for ${prompt.id} — retry (2×tap: approve · tap: deny)`,
         timestamp: new Date(),
       });
     }
