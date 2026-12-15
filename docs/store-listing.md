@@ -12,7 +12,7 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 |---|---|
 | **App name** | CI Companion |
 | **Package id** | `com.companionintelligence.ciglasses` |
-| **Version** | `0.5.2` |
+| **Version** | `0.5.3` |
 | **Categories** | Productivity · Developer Tools |
 | **Supported languages** | English (`en`) |
 | **Support URL** | <https://ci.computer/support> |
@@ -71,7 +71,12 @@ Recaptured for 0.5.2 on the Companion teal-navy surface (see [`../PUBLISHING.md`
 | `05-hud-stream.png` | Streamed answer paginated on the HUD |
 | `06-chat-with-response.png` | Full webview after a streamed answer, with glasses preview |
 
-## Release notes — 0.5.2
+## Release notes — 0.5.3
+
+- Fixed microphone cleanup after a failed stop or cancellation.
+- Isolated development backend overrides from saved API keys and Portal sign-in tokens.
+
+## Release notes — 0.5.2 (previous)
 
 - Redesigned to the Companion Intelligence look: the phone screen now uses the shared Companion teal-navy palette, Manrope type, raised cards, outlined quick-prompt chips and the sage accent, instead of a generic near-black theme.
 - Refreshed store screenshots to match.
