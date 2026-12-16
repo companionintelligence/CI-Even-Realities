@@ -132,14 +132,27 @@ export class SettingsView {
       try {
         const result = await this.adapter.testConnection();
         testResult.className = `connection-result connection-result--${result.reachable ? 'ok' : 'error'}`;
-        if (result.reachable) {
+        if (result.hub) {
+          const selectedRoute = this.settings.get().backendKind === 'auto'
+            ? result.hub.defaultRoute ?? 'none'
+            : this.settings.get().backendKind;
+          testResult.textContent = [
+            result.reachable
+              ? '✓ Companion bridge access verified'
+              : '✗ Companion bridge configuration needs attention',
+            `Route: ${selectedRoute}`,
+            `Voice transcription: ${result.hub.features.transcription ? 'configured' : 'not configured'}`,
+            `Memory context: ${result.hub.features.memoryAugmentation ? 'available' : 'unavailable'}`,
+            ...(result.error ? [result.error] : []),
+          ].join('\n');
+        } else if (result.reachable) {
           testResult.textContent = [
             '✓ Backend reachable',
             result.supportsCompletions ? '✓ Chat Completions' : '✗ Chat Completions',
             result.supportsResponses ? '✓ Responses API' : '✗ Responses API',
           ].join('\n');
         } else {
-          testResult.textContent = `✗ Could not reach backend\n${result.error ?? ''}`;
+          testResult.textContent = `✗ ${result.error ?? 'Could not reach backend'}`;
         }
       } catch (e) {
         testResult.className = 'connection-result connection-result--error';

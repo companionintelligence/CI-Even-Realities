@@ -10,7 +10,8 @@ See [`../architecture.md`](../architecture.md) for the full design.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET`  | `/healthz` | Liveness + reports current adapter `kind` |
+| `GET`  | `/healthz` | Public liveness and `ci-glasses-agent-hub` service marker; does not verify a credential |
+| `GET`  | `/v1/capabilities` | Bearer-authenticated routes available to this credential, default route, and configured STT/Memory flags; `401` for a rejected bearer; never returns a token or account identity |
 | `POST` | `/v1/chat/completions` | OpenAI-shaped request. Returns SSE when `stream: true`; returns a single JSON `chat.completion` object when `stream: false` |
 | `POST` | `/v1/audio/transcriptions` | Whisper-compatible STT proxy: forwards multipart audio verbatim to `STT_URL`, injecting `STT_API_KEY` server-side. `501` when `STT_URL` is unset |
 | `POST` | `/v1/sessions/:id/approve` | Resolve a `permission_prompt` emitted by a coding-agent adapter |
@@ -28,6 +29,16 @@ data: {"id":"p-…","tool":"Bash","summary":"rm tmp/","options":[{"id":"approve"
 ```
 
 The glasses app's `StreamParser` dispatches on these; OpenAI clients that don't know them simply ignore them.
+
+The phone's **Test Connection** first reads `/healthz` to identify this bridge,
+then calls `/v1/capabilities` with the same bearer and refresh path used for
+chat. The capability response is credential-scoped: a Portal owner token does
+not see CLI routes unless explicitly allowed, while the static token sees all
+registered routes. A successful check proves authentication and route
+registration, not downstream inference, microphone, or glasses hardware health.
+`defaultRoute` is `null` when the configured fallback is forbidden to that
+credential. Explicit `auto` intents are still checked when each chat request
+is routed.
 
 ---
 
@@ -82,7 +93,7 @@ The hub ships as a CI-Hub marketplace app — **Companion Glasses Bridge** (`ci-
 | `CI_SERVER_URL` | `memory` target base URL | Companion Memory recall |
 | `CI_SERVER_TOKEN` | `CI_SERVER_API_KEY` alias | — |
 
-Inference and Memory endpoints are injected automatically. Portal sign-in also needs `PORTAL_OIDC_SUBJECT` set to the owning account's JWT `sub`; without it, Portal tokens are denied. Optional extras remain opt-in via the app's install form (or plain env when running the image by hand): `HERMES_GATEWAY_URL` / `HERMES_APP_SEED` for the `hermes` target, `OPENCLAW_GATEWAY_URL` / `OPENCLAW_TOKEN` for `openclaw`, and `HUB_TOKEN` for static-bearer clients. Speech-to-text is configured in the glasses app itself (it talks to its Whisper endpoint directly), so no STT env exists on the hub.
+Inference and Memory endpoints are injected automatically. Portal sign-in also needs `PORTAL_OIDC_SUBJECT` set to the owning account's JWT `sub`; without it, Portal tokens are denied. Optional extras remain opt-in via the app's install form (or plain env when running the image by hand): `HERMES_GATEWAY_URL` / `HERMES_APP_SEED` for the `hermes` target, `OPENCLAW_GATEWAY_URL` / `OPENCLAW_TOKEN` for `openclaw`, and `HUB_TOKEN` for static-bearer clients. Voice transcription through this bridge needs `STT_URL` configured; without it the endpoint returns `501`.
 
 The same image runs standalone:
 
