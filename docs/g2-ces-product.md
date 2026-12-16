@@ -115,18 +115,16 @@ and rotate it when the owner unbinds the phone or glasses.
 
 ### 1. Recover the 0.5.4 private beta
 
-1. Merge the G2 event-capture and menu lifecycle repair, then build from that
-   exact commit. The former draft package predates this fix.
-2. Replace `network.whitelist: ["*"]`: [Even's documented rule](https://hub.evenrealities.com/docs/build/networking)
-   requires exact full origins and rejects wildcards. A configurable arbitrary
-   backend cannot be promised in a fixed public manifest. For an internal
-   beta, whitelist the **actual verified** Portal and bridge origins. For a
-   general release, design one stable HTTPS first-party gateway with
-   per-owner routing and a narrow CORS policy.
-3. Upload the verified EHPK to the existing package ID, assign Beta, and add
-   an Active tester. The publisher portal currently shows only rejected 0.5.2
-   and an empty testing group. Update listing permissions and remove claims
-   that the packaged app cannot reach.
+1. Build from a reviewed commit that includes the G2 event-capture and menu
+   fixes. The old draft predates those fixes. On December 16, 2026, Even Hub
+   showed a rejected 0.5.2 and a private 0.5.3 owner display test. Keep that
+   test private. It supports local notes and a staging discovery check only.
+2. Add the verified HTTPS Bridge origin beside the Portal origin. [Even's
+   documented rule](https://hub.evenrealities.com/docs/build/networking)
+   requires exact full origins. For a general release, use a stable first-party
+   gateway with per-owner routing and a narrow CORS policy.
+3. Upload the verified 0.5.4 EHPK to the existing package ID, assign Beta,
+   and add an Active tester. Match listing permissions and claims to that build.
 4. On the connected phone and G2, verify both microphone paths, sign-in,
    capture and cancel, prompt approval and denial, scrolling, exit and
    relaunch, and a five-minute locked-phone run. Record phone, firmware,
@@ -139,7 +137,7 @@ session does not satisfy the packaged hardware gate.
 
 ### 2. Ship the everyday loop
 
-Add the five-action contextual menu, a source-aware Today card, and a
+Connect the five-action contextual menu to a source-aware Today card and a
 typed `next action` response from an owner-scoped gateway. Start with Memory
 recall and a **read-only** Scan Place summary; route any capture request to
 the phone. Use a single explicit user grant per source and show when each
