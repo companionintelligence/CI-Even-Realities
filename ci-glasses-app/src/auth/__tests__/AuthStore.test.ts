@@ -151,10 +151,30 @@ describe('AuthStore', () => {
     });
     const storage = memStorage();
     const store = new AuthStore(fakeClient({ refresh }), storage);
+    const onSessionChange = vi.fn();
+    store.subscribeSessionChanges(onSessionChange);
     await store.signIn(tokens({ expiresAt: Date.now() - 1 }));
+    onSessionChange.mockClear();
     expect(await store.forceRefresh()).toBeUndefined();
     expect(store.isSignedIn()).toBe(false);
     expect(storage.map.get('ci-oidc-tokens')).toBeUndefined();
+    expect(onSessionChange).toHaveBeenCalledOnce();
+  });
+
+  it('notifies listeners when a bridge session is restored and supports unsubscribe', async () => {
+    const local = memStorage();
+    const bridge = memStorage();
+    bridge.map.set('ci-oidc-tokens', JSON.stringify(tokens()));
+    const store = new AuthStore(fakeClient(), local);
+    await store.load();
+    const onSessionChange = vi.fn();
+    const unsubscribe = store.subscribeSessionChanges(onSessionChange);
+    await store.useStorage(bridge);
+    expect(store.isSignedIn()).toBe(true);
+    expect(onSessionChange).toHaveBeenCalledOnce();
+    unsubscribe();
+    await store.signOut();
+    expect(onSessionChange).toHaveBeenCalledOnce();
   });
 
   it('signOut clears storage and revokes', async () => {

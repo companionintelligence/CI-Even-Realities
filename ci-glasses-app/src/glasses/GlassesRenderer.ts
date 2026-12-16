@@ -130,6 +130,14 @@ export class GlassesRenderer {
     await this.sendText(message);
   }
 
+  /** Forget paginated owner content before enqueueing the session reset card. */
+  async resetSession(): Promise<void> {
+    this.pages = [];
+    this.currentPage = 0;
+    this.viewContext = 'SESSION / RESET';
+    await this.sendText('Session changed');
+  }
+
   /**
    * Display streamed text on the glasses in real-time as chunks arrive.
    * Updates the display at most every STREAMING_THROTTLE_MS milliseconds to

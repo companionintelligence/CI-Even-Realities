@@ -22,6 +22,22 @@ function makeFakeBridge() {
 }
 
 describe('input capture', () => {
+  it('forgets old paginated answers when the session resets so ring scroll cannot replay them', async () => {
+    const { bridge, textContainerUpgrade } = makeFakeBridge();
+    const renderer = new GlassesRenderer(bridge);
+    await renderer.displayText('private old answer '.repeat(120));
+    expect(renderer.pageCount).toBeGreaterThan(1);
+    await renderer.resetSession();
+    expect(renderer.pageCount).toBe(0);
+    expect(renderer.pageIndex).toBe(0);
+    const writesAfterReset = textContainerUpgrade.mock.calls.length;
+    await renderer.nextPage();
+    await renderer.prevPage();
+    expect(textContainerUpgrade).toHaveBeenCalledTimes(writesAfterReset);
+    expect(textContainerUpgrade.mock.calls[textContainerUpgrade.mock.calls.length - 1]?.[0]).toMatchObject({
+      containerName: 'main', content: 'Session changed',
+    });
+  });
   it('writes a session reset after an in-flight old answer, preserving reset as the final HUD card', async () => {
     const { bridge, textContainerUpgrade } = makeFakeBridge();
     let releaseOld!: (ok: boolean) => void;

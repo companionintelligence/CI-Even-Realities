@@ -36,6 +36,7 @@ export class AuthStore {
   private storageMutation: Promise<void> = Promise.resolve();
   private readonly storages = new Set<StoragePort>();
   private readonly anchorStorage: StoragePort;
+  private readonly sessionListeners = new Set<() => void>();
 
   constructor(
     private client: OidcClient,
@@ -43,6 +44,20 @@ export class AuthStore {
   ) {
     this.anchorStorage = storage;
     this.storages.add(storage);
+  }
+
+  /** Notify the UI when sign-in, restore, or automatic invalidation changes identity. */
+  subscribeSessionChanges(listener: () => void): () => void {
+    this.sessionListeners.add(listener);
+    return () => this.sessionListeners.delete(listener);
+  }
+
+  private notifySessionChange(): void {
+    for (const listener of this.sessionListeners) {
+      try { listener(); } catch (error) {
+        console.warn('Companion session listener failed:', error);
+      }
+    }
   }
 
   /**
@@ -105,12 +120,15 @@ export class AuthStore {
     try {
       signedOut = await this.anchorStorage.get(LOGOUT_KEY);
     } catch {
+      if (storage !== this.storage || generation !== this.storageGeneration ||
+          epoch !== this.sessionEpoch) return;
       // The anchor holds the cross-store sign-out marker. If it is unreadable,
       // a bridge token could be a stale replica from before logout.
       this.tokens = undefined;
       this.identity = {};
       this.sessionEpoch++;
       this.loaded = true;
+      this.notifySessionChange();
       return;
     }
     const raw = await storage.get(TOKENS_KEY);
@@ -136,6 +154,8 @@ export class AuthStore {
       return;
     }
     this.deriveIdentity();
+    this.sessionEpoch++;
+    this.notifySessionChange();
   }
 
   isSignedIn(): boolean {
@@ -172,6 +192,7 @@ export class AuthStore {
     this.tokens = tokens;
     this.loaded = true;
     this.deriveIdentity();
+    this.notifySessionChange();
     await this.persist();
     if (epoch !== this.sessionEpoch || !this.matchesCurrentConfig(tokens)) {
       await this.invalidateForCurrentConfig();
@@ -303,6 +324,7 @@ export class AuthStore {
     this.tokens = undefined;
     this.identity = {};
     this.loaded = true;
+    this.notifySessionChange();
     return this.enqueueStorage(async () => {
       let failed = false;
       try {
