@@ -267,7 +267,7 @@ export class SettingsView {
   private makeAccountSection(): HTMLElement {
     const auth = this.auth!;
     const cfg = this.settings.get();
-    const section = this.makeSection('Account');
+    const section = this.makeSection('Account · CES 0.5.5');
 
     const signedIn = auth.isSignedIn();
 

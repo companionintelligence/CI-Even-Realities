@@ -208,9 +208,9 @@ export class ApiAdapter {
   }
 
   /**
-   * Cancel the hub's in-flight turn for this session — e.g. the user is
-   * about to start a new turn (which would otherwise race the old turn's
-   * subprocess/session) or double-tapped to clear the conversation. A
+   * Cancel an in-flight turn when abandoning the session. A new streaming
+   * turn supersedes the previous one at the Hub. Do not race a session-wide
+   * cancellation against a replacement POST to the same session. A
    * dropped client connection no longer cancels a turn on its own (it may
    * reconnect and resume — see {@link sendMessageEvents}), so callers must
    * call this explicitly wherever the app itself decides a turn is done.

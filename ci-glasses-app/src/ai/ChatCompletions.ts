@@ -5,7 +5,7 @@
  * Manages client-side conversation history.
  */
 
-import type { BackendConfig } from '../config/Settings.ts';
+import { CES_BRIDGE, type BackendConfig } from '../config/Settings.ts';
 import type { AgentEvent } from './AgentEvent.ts';
 import { parseSSEEvents } from './StreamParser.ts';
 import { authedFetch, bearerHeaders, type TokenProvider } from '../auth/TokenProvider.ts';
@@ -100,8 +100,15 @@ export class ChatCompletions {
     // that would corrupt the conversation context on the next call.
     const userMessage: Message = { role: 'user', content: userText };
 
+    const localDemo = requestConfig.baseUrl.replace(/\/+$/, '') === CES_BRIDGE &&
+      ['auto', 'local-llm'].includes(requestConfig.backendKind) && !requestConfig.useMemory;
+    const systemPrompt = localDemo
+      ? requestConfig.systemPrompt + '\nAnswer in one short sentence or up to five brief list items. ' +
+        'This demo has only the current conversation. You cannot access Companion Memory, ' +
+        'account details, personal files or external tools. Say so when asked. Never guess the user’s identity.'
+      : requestConfig.systemPrompt;
     const messages: Message[] = [
-      { role: 'system', content: requestConfig.systemPrompt },
+      { role: 'system', content: systemPrompt },
       ...this.history,
       userMessage,
     ];

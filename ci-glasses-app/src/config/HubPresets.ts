@@ -21,7 +21,7 @@
  *    bearer) and pick the target via `backendKind`.
  */
 
-import type { BackendConfig } from './Settings.ts';
+import { CES_BRIDGE, type BackendConfig } from './Settings.ts';
 
 export type HubService = 'assistant' | 'ollama' | 'hermes' | 'openclaw' | 'memory';
 
@@ -92,7 +92,7 @@ export function hubPresets(hubBaseUrl: string): HubPreset[] {
         baseUrl: agentHubUrl,
         backendKind: 'local-llm',
         apiMode: 'completions',
-        model: 'llama3.2',
+        model: agentHubUrl === CES_BRIDGE ? 'ci-companion' : 'llama3.2',
       },
     },
     {

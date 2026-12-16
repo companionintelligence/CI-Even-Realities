@@ -26,6 +26,46 @@ function fixture(source: AudioInputSource = AudioInputSource.Glasses) {
 }
 
 describe('MicCapture source routing', () => {
+  it('indicates listening only on the first nonempty frame from the selected mic', async () => {
+    const { mic, emitAudio } = fixture();
+    const listening = vi.fn();
+    await mic.startCapture(listening);
+    emitAudio(AudioInputSource.Glasses, []);
+    emitAudio(AudioInputSource.Phone, [1, 2]);
+    expect(listening).not.toHaveBeenCalled();
+    emitAudio(AudioInputSource.Glasses, [3, 4]);
+    emitAudio(AudioInputSource.Glasses, [5, 6]);
+    expect(listening).toHaveBeenCalledOnce();
+    expect(Array.from(new Uint8Array(await mic.stopCapture()).slice(44))).toEqual([3, 4, 5, 6]);
+  });
+
+  it('closes immediately, then accepts already queued frames during the stop acknowledgement', async () => {
+    const { mic, emitAudio, audioControl } = fixture();
+    await mic.startCapture();
+    const wav = mic.stopCapture(250);
+    expect(audioControl).toHaveBeenLastCalledWith(false);
+    await Promise.resolve();
+    emitAudio(AudioInputSource.Glasses, Array(8000).fill(1));
+    expect((await wav).byteLength).toBe(8044);
+    expect(mic.getState()).toBe('idle');
+  });
+
+  it.each([
+    ['empty', AudioInputSource.Glasses, []],
+    ['short', AudioInputSource.Glasses, [1, 2]],
+    ['invalid', AudioInputSource.Glasses, [1, 2, 3]],
+    ['source', AudioInputSource.Phone, [3, 4]],
+  ] as const)('does not upload a %s capture and can immediately retry', async (reason, source, frame) => {
+    const { mic, emitAudio } = fixture();
+    await mic.startCapture();
+    emitAudio(source, [...frame]);
+    await expect(mic.stopCapture(250)).rejects.toMatchObject({ reason });
+    expect(mic.getState()).toBe('idle');
+    await mic.startCapture();
+    emitAudio(AudioInputSource.Glasses, Array(9600).fill(1));
+    expect((await mic.stopCapture(250)).byteLength).toBe(9644);
+  });
+
   it('records phone PCM only when the phone source is selected', async () => {
     const { mic, audioControl, emitAudio } = fixture(AudioInputSource.Phone);
     await mic.startCapture();

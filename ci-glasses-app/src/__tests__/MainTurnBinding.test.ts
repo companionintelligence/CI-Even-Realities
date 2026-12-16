@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   init: vi.fn(async () => true),
   transcribe: vi.fn(async () => 'private captured speech'),
   send: vi.fn(),
+  cancel: vi.fn(),
   approve: vi.fn(async (..._args: unknown[]) => true),
   promptCard: vi.fn(async () => undefined),
   menuDisplay: vi.fn(async (_message: string, _context: string) => undefined),
@@ -31,7 +32,7 @@ const state = vi.hoisted(() => ({
       features: { transcription: true, memoryAugmentation: true },
     },
   })),
-  eventMode: 'text' as 'text' | 'prompt' | 'status',
+  eventMode: 'text' as 'text' | 'prompt' | 'status' | 'empty',
 }));
 
 vi.mock('@evenrealities/even_hub_sdk', async (importOriginal) => {
@@ -85,14 +86,16 @@ vi.mock('../audio/TTSPlayer.ts', () => ({
   },
 }));
 
-vi.mock('../audio/MicCapture.ts', () => ({
+vi.mock('../audio/MicCapture.ts', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../audio/MicCapture.ts')>(),
   MicCapture: class {
-    async startCapture() { state.startCount++; }
+    async startCapture(indicate?: () => void) { state.startCount++; indicate?.(); }
     async stopCapture() { state.stopCount++; return new ArrayBuffer(1); }
   },
 }));
 
-vi.mock('../stt/WhisperSTT.ts', () => ({
+vi.mock('../stt/WhisperSTT.ts', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../stt/WhisperSTT.ts')>(),
   WhisperSTT: class {
     async transcribe() { return state.transcribe(); }
   },
@@ -118,11 +121,12 @@ vi.mock('../ai/ApiAdapter.ts', () => ({
     updateConfig() { /* no-op */ }
     setTokenProvider() { /* no-op */ }
     clearHistory() { /* no-op */ }
-    async cancelSession() { /* no-op */ }
+    async cancelSession() { state.cancel(); }
     async testConnection() { return state.testConnection(); }
     async approvePrompt(...args: unknown[]) { return state.approve(...args); }
     async *sendMessageEvents(...args: unknown[]) {
       state.send(...args);
+      if (state.eventMode === 'empty') return;
       if (state.eventMode === 'prompt') {
         yield { type: 'permission_prompt', id: 'old-prompt', tool: 'Bash', summary: 'private action', options: [
           { id: 'approve', label: 'Approve' }, { id: 'deny', label: 'Deny' },
@@ -179,6 +183,7 @@ describe('Main turn binding', () => {
     state.eventMode = 'text';
     state.transcribe.mockClear();
     state.send.mockClear();
+    state.cancel.mockClear();
     state.approve.mockClear();
     state.promptCard.mockClear();
     state.menuDisplay.mockReset().mockResolvedValue(undefined);
@@ -209,6 +214,63 @@ describe('Main turn binding', () => {
     finish(true);
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(document.querySelector('.glasses-preview__content')?.textContent).toBe('Session changed');
+  });
+
+  it('keeps a G2 recording through a ring release and sends one question on temple release', async () => {
+    await boot();
+    const { EventSourceType, OsEventTypeList } = await import('@evenrealities/even_hub_sdk');
+    const temple = EventSourceType.TOUCH_EVENT_FROM_GLASSES_R;
+    const ring = EventSourceType.TOUCH_EVENT_FROM_RING;
+    const start = OsEventTypeList.LONG_PRESS_EVENT;
+    const stop = OsEventTypeList.LONG_PRESS_RELEASE_EVENT;
+    await bridgeEvent()({ sysEvent: { eventSource: ring, eventType: start } });
+    expect(state.startCount).toBe(0);
+    await bridgeEvent()({ sysEvent: { eventSource: temple, eventType: start } });
+    expect(state.hud).toHaveBeenCalledWith('Listening on G2…');
+    await bridgeEvent()({ sysEvent: { eventSource: ring, eventType: stop } });
+    expect(state.stopCount).toBe(0);
+    await bridgeEvent()({ sysEvent: { eventSource: temple, eventType: stop } });
+    expect(state.stopCount).toBe(1);
+    expect(state.transcribe).toHaveBeenCalledOnce();
+    expect(state.send).toHaveBeenCalledOnce();
+  });
+
+  it('recovers from a rejected speech request without exposing the response body', async () => {
+    const mic = await boot();
+    const { SpeechHttpError } = await import('../stt/WhisperSTT.ts');
+    state.transcribe.mockRejectedValueOnce(new SpeechHttpError(503));
+    mic.click();
+    await vi.waitFor(() => expect(state.hud).toHaveBeenCalledWith('Listening on phone…'));
+    mic.click();
+    await vi.waitFor(() => expect(state.hud).toHaveBeenCalledWith('Speech service error 503'));
+    expect(mic.disabled).toBe(false);
+    expect(state.send).not.toHaveBeenCalled();
+    mic.click();
+    await vi.waitFor(() => expect(state.startCount).toBe(2));
+    mic.click();
+    await vi.waitFor(() => expect(state.send).toHaveBeenCalledOnce());
+  });
+
+  it('does not race a later voice turn with a cancel for the completed session', async () => {
+    await boot();
+    const { OsEventTypeList } = await import('@evenrealities/even_hub_sdk');
+    for (let i = 0; i < 3; i++) {
+      await bridgeEvent()({ sysEvent: { eventType: OsEventTypeList.LONG_PRESS_EVENT } });
+      await bridgeEvent()({ sysEvent: { eventType: OsEventTypeList.LONG_PRESS_RELEASE_EVENT } });
+    }
+    expect(state.send).toHaveBeenCalledTimes(3);
+    expect(new Set(state.send.mock.calls.map(call => call[2].session_id)).size).toBe(1);
+    expect(state.cancel).not.toHaveBeenCalled();
+    expect(document.querySelector('.message--skeleton')).toBeNull();
+  });
+
+  it('clears the loading indicator on a completed stream with no answer', async () => {
+    await boot();
+    state.eventMode = 'empty';
+    requiredElement('.chip').click();
+    await vi.waitFor(() => expect(state.hud).toHaveBeenCalledWith('No reply. Please ask again.'));
+    expect(document.querySelector('.message--skeleton')).toBeNull();
+    expect(document.querySelector('.message--assistant')?.textContent).toContain('No reply');
   });
 
   it('stops and discards audio captured for a previous backend before STT', async () => {

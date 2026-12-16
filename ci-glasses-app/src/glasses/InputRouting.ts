@@ -1,8 +1,8 @@
-import { OsEventTypeList } from '@evenrealities/even_hub_sdk';
+import { EventSourceType, OsEventTypeList } from '@evenrealities/even_hub_sdk';
 
 export type GlassesInputAction = 'click' | 'doubleClick' | 'scrollUp' | 'scrollDown' | null;
 export type GlassesMicAction = 'start' | 'stop' | null;
-type EventItem = { eventType?: OsEventTypeList };
+type EventItem = { eventType?: OsEventTypeList; eventSource?: EventSourceType };
 type GlassesGestureEvent = {
   listEvent?: EventItem;
   textEvent?: EventItem;
@@ -43,6 +43,9 @@ export function glassesInputAction(event: GlassesGestureEvent): GlassesInputActi
 
 /** Foreground enter/exit describe the OS menu overlay, not mic press/release. */
 export function glassesMicAction(event: GlassesGestureEvent): GlassesMicAction {
+  // Voice is advertised on the temples. An accidental ring hold must not
+  // start a recording or send a partial question from a concurrent G2 hold.
+  if (event.sysEvent?.eventSource === EventSourceType.TOUCH_EVENT_FROM_RING) return null;
   const sysType = event.sysEvent?.eventType;
   const textType = event.textEvent?.eventType;
   if (

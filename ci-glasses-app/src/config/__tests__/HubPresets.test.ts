@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { hubHost, hubPresets, applyHubPreset, HUB_PORTS } from '../HubPresets.ts';
-import type { BackendConfig } from '../Settings.ts';
+import { CES_BRIDGE, type BackendConfig } from '../Settings.ts';
 
 const BASE: BackendConfig = {
   baseUrl: 'http://localhost:8080',
@@ -22,6 +22,9 @@ const BASE: BackendConfig = {
 };
 
 describe('hubHost', () => {
+  it('keeps the installed model on the paired demo hub', () => {
+    expect(applyHubPreset(BASE, 'ollama', CES_BRIDGE + '/').model).toBe('ci-companion');
+  });
   it('normalizes bare hosts, URLs, ports, and trailing slashes', () => {
     expect(hubHost('ci-hub.local')).toBe('http://ci-hub.local');
     expect(hubHost('http://ci-hub.local/')).toBe('http://ci-hub.local');

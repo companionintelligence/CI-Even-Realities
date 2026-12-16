@@ -9,6 +9,12 @@ import type { STTEngine } from './STTEngine.ts';
 import type { AuthMode } from '../config/Settings.ts';
 import { authedFetch, bearerHeaders, type TokenProvider } from '../auth/TokenProvider.ts';
 
+export class SpeechHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`Whisper STT error ${status}`);
+  }
+}
+
 export class WhisperSTT implements STTEngine {
   private configGeneration = 0;
 
@@ -45,7 +51,7 @@ export class WhisperSTT implements STTEngine {
 
     const generation = this.configGeneration;
     const provider = this.tokenProvider;
-    const url = `${this.baseUrl}/v1/audio/transcriptions`;
+    const url = `${this.baseUrl.replace(/\/+$/, '')}/v1/audio/transcriptions`;
     const response = await authedFetch(
       provider,
       this.apiKey,
@@ -60,8 +66,7 @@ export class WhisperSTT implements STTEngine {
     );
 
     if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      throw new Error(`Whisper STT error ${response.status}: ${errText}`);
+      throw new SpeechHttpError(response.status);
     }
 
     const result = await response.json() as { text?: string };

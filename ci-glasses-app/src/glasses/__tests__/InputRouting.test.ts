@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OsEventTypeList } from '@evenrealities/even_hub_sdk';
+import { EventSourceType, OsEventTypeList } from '@evenrealities/even_hub_sdk';
 import { glassesInputAction, glassesMicAction } from '../InputRouting.ts';
 
 describe('glassesInputAction', () => {
@@ -29,6 +29,15 @@ describe('glassesInputAction', () => {
 });
 
 describe('glassesMicAction', () => {
+  it('ignores ring holds and releases for speech while keeping ring taps for navigation', () => {
+    const eventSource = EventSourceType.TOUCH_EVENT_FROM_RING;
+    for (const eventType of [OsEventTypeList.LONG_PRESS_EVENT, OsEventTypeList.LONG_PRESS_RELEASE_EVENT]) {
+      expect(glassesMicAction({ sysEvent: { eventSource, eventType } })).toBeNull();
+    }
+    expect(glassesInputAction({ sysEvent: { eventSource, eventType: OsEventTypeList.CLICK_EVENT } })).toBe('click');
+    expect(glassesMicAction({ sysEvent: { eventSource: EventSourceType.TOUCH_EVENT_FROM_GLASSES_L,
+      eventType: OsEventTypeList.LONG_PRESS_EVENT } })).toBe('start');
+  });
   it('uses native long-press events for capture start and stop', () => {
     expect(glassesMicAction({ sysEvent: { eventType: OsEventTypeList.LONG_PRESS_EVENT } }))
       .toBe('start');

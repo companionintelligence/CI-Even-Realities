@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ChatCompletions } from '../ChatCompletions.ts';
-import type { BackendConfig } from '../../config/Settings.ts';
+import { CES_BRIDGE, type BackendConfig } from '../../config/Settings.ts';
 import type { AgentEvent } from '../AgentEvent.ts';
 
 const BASE_CONFIG: BackendConfig = {
@@ -107,6 +107,18 @@ describe('ChatCompletions', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('gives the local demo model an honest capability boundary without adding identity data', async () => {
+    fetchMock.mockImplementation(async () => makeJsonResponse('ok'));
+    const client = new ChatCompletions({ ...BASE_CONFIG, baseUrl: CES_BRIDGE, backendKind: 'local-llm' });
+    await collectEvents(client.sendEvents('Who am I?'));
+    const prompt = JSON.parse(fetchMock.mock.calls[0]?.[1].body).messages[0].content;
+    expect(prompt).toContain('cannot access Companion Memory');
+    expect(prompt).not.toContain(BASE_CONFIG.apiKey);
+    client.updateConfig(BASE_CONFIG);
+    await collectEvents(client.sendEvents('New destination'));
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1].body).messages[0].content).toBe(BASE_CONFIG.systemPrompt);
   });
 
   it('does not resume an old stream at a new backend after reconnect backoff', async () => {

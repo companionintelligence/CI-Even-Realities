@@ -29,9 +29,9 @@ import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
 import { Settings, CES_BRIDGE, CES_WHISPER_MODEL, type BackendKind } from './config/Settings.ts';
 import { launchConfig } from './config/LaunchOverrides.ts';
 import { ApiAdapter } from './ai/ApiAdapter.ts';
-import { MicCapture } from './audio/MicCapture.ts';
+import { CaptureError, MicCapture } from './audio/MicCapture.ts';
 import { TTSPlayer } from './audio/TTSPlayer.ts';
-import { WhisperSTT } from './stt/WhisperSTT.ts';
+import { SpeechHttpError, WhisperSTT } from './stt/WhisperSTT.ts';
 import { GlassesRenderer, formatPromptCard } from './glasses/GlassesRenderer.ts';
 import { companionMenuAction, companionMenuStatus } from './glasses/CompanionMenu.ts';
 import { glassesInputAction, glassesMicAction } from './glasses/InputRouting.ts';
@@ -177,7 +177,6 @@ async function main(): Promise<void> {
   let sessionId = newSessionId();
   let sessionBinding: TurnBinding | null = null;
   let currentAbortController: AbortController | null = null;
-  let activeAiBinding: TurnBinding | null = null;
   let activeTurnMarker: symbol | null = null;
 
   /** Currently displayed permission prompt, if any. */
@@ -240,7 +239,6 @@ async function main(): Promise<void> {
   function clearPrivateConversation(): void {
     currentAbortController?.abort();
     currentAbortController = null;
-    activeAiBinding = null;
     activeTurnMarker = null;
     sessionBinding = null;
     activePrompt = null;
@@ -542,7 +540,17 @@ async function main(): Promise<void> {
       });
       return;
     }
-    const capture = { source, mic, binding: captureTurnBinding(settings, tokenProvider), ready: mic.startCapture() };
+    const binding = captureTurnBinding(settings, tokenProvider);
+    let opened = false;
+    let received = false;
+    const indicateAudio = () => {
+      received = true;
+      if (!opened || activeCapture?.binding !== binding) return;
+      void safeHud(() => showHudStatus(
+        source === 'phone' ? 'Listening on phone…' : 'Listening on G2…', '', binding
+      ));
+    };
+    const capture = { source, mic, binding, ready: mic.startCapture(indicateAudio) };
     activeCapture = capture;
     try {
       await capture.ready;
@@ -555,16 +563,15 @@ async function main(): Promise<void> {
       }
       statusBar.setStatus('recording');
       chatView.setMicState('recording');
-      await safeHud(() => showHudStatus(
-        source === 'phone' ? 'Listening on phone…' : 'Listening on G2…',
-        '',
-        capture.binding
-      ));
-    } catch (e) {
-      console.error('Mic start failed:', e);
-      if (activeCapture === capture) activeCapture = null;
+      opened = true;
+      if (received) indicateAudio();
+      else void safeHud(() => showHudStatus('Waiting for mic…', '', binding));
+    } catch {
+      if (activeCapture !== capture) return;
+      activeCapture = null;
       statusBar.setStatus('connected');
       chatView.setMicState('idle');
+      await safeHud(() => showHudStatus('Check mic access in Even', '', binding));
     }
   }
 
@@ -577,25 +584,45 @@ async function main(): Promise<void> {
     statusBar.setStatus('processing');
     chatView.setMicState('idle');
     chatView.setProcessingState(true);
-    await safeHud(() => showHudStatus('Transcribing…', '', capture.binding));
-
     let userText = '';
+    let stage: 'start' | 'stop' | 'speech' = 'start';
     try {
       await capture.ready;
+      stage = 'stop';
       // Always stop an already-started microphone, even after an account or
       // backend switch. Discard its audio before any STT request in that case.
-      const audioBuffer = await capture.mic.stopCapture();
+      // Release the microphone before waiting for another BLE display write.
+      const audioBuffer = await capture.mic.stopCapture(250);
       assertTurnBindingCurrent(capture.binding, settings, tokenProvider);
+      stage = 'speech';
+      void safeHud(() => showHudStatus('Transcribing…', '', capture.binding));
       const cfg = settings.get();
-      const model = cfg.baseUrl === CES_BRIDGE ? CES_WHISPER_MODEL : undefined;
+      const model = cfg.baseUrl.replace(/\/+$/, '') === CES_BRIDGE ? CES_WHISPER_MODEL : undefined;
       const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, model, capture.binding.provider, cfg.authMode,
         () => isTurnBindingCurrent(capture.binding, settings, tokenProvider));
       userText = await whisper.transcribe(audioBuffer, 'wav');
       assertTurnBindingCurrent(capture.binding, settings, tokenProvider);
     } catch (e) {
       if (!isTurnBindingCurrent(capture.binding, settings, tokenProvider)) return;
-      console.error('STT failed:', e);
-      await safeHud(() => showHudStatus('Transcription failed', '', capture.binding));
+      const label = capture.source === 'glasses' ? 'G2' : 'phone';
+      let message = 'Voice upload failed. Check Hub';
+      if (stage === 'start') message = 'Check mic access in Even';
+      if (stage === 'stop') message = 'Mic stop failed. Reopen Even';
+      if (e instanceof CaptureError) {
+        message = {
+          empty: `No ${label} audio. Check mic access`,
+          short: capture.source === 'glasses' ? 'Hold until you finish speaking' : 'Record a longer question',
+          invalid: 'Incomplete audio. Try again',
+          source: `Wrong mic. Reopen ${label} audio`,
+          stop: 'Mic stop failed. Reopen Even',
+        }[e.reason];
+      } else if (e instanceof SpeechHttpError) {
+        message = e.status === 401 || e.status === 403 ? 'Sign in again on your phone' : `Speech service error ${e.status}`;
+      } else if (stage === 'speech' && e instanceof SyntaxError) {
+        message = 'Invalid speech response';
+      }
+      await safeHud(() => showHudStatus(message, '', capture.binding));
+      if (!isTurnBindingCurrent(capture.binding, settings, tokenProvider)) return;
       statusBar.setStatus('connected');
       chatView.setProcessingState(false);
       return;
@@ -627,21 +654,15 @@ async function main(): Promise<void> {
     // Keep the selected target label tied to this turn even if Settings
     // changes while its stream is still in flight.
     const selectedKind = turnConfig.backendKind;
-    // Cancel any in-flight request before starting a new one — abort the
-    // local fetch AND tell the hub to stop the superseded turn server-side,
-    // since a dropped connection alone no longer does that (see
-    // ApiAdapter.cancelSession).
+    // Agent Hub's startTurn replaces the previous turn atomically. A separate
+    // session-wide cancel can overtake this POST and kill the NEW response.
     currentAbortController?.abort();
-    if (activeAiBinding && isTurnBindingCurrent(activeAiBinding, settings, tokenProvider)) {
-      void adapter.cancelSession(sessionId);
-    }
     if (!sessionBinding || !isTurnBindingCurrent(sessionBinding, settings, tokenProvider)) {
       sessionId = newSessionId();
       sessionBinding = binding;
       adapter.clearHistory();
       activePrompt = null;
     }
-    activeAiBinding = binding;
     const turnSessionId = sessionId;
     currentAbortController = new AbortController();
     const { signal } = currentAbortController;
@@ -652,10 +673,10 @@ async function main(): Promise<void> {
     } catch (e) {
       console.error('Failed to update glasses thinking status:', e);
     }
-    if (!isTurnBindingCurrent(binding, settings, tokenProvider)) {
-      if (activeTurnMarker === turnMarker) activeTurnMarker = null;
-      if (activeAiBinding === binding) {
-        activeAiBinding = null;
+    if (signal.aborted || !isTurnBindingCurrent(binding, settings, tokenProvider)) {
+      if (activeTurnMarker === turnMarker) {
+        activeTurnMarker = null;
+        currentAbortController = null;
         statusBar.setStatus(bridge ? 'connected' : 'disconnected');
         chatView.setProcessingState(false);
       }
@@ -724,6 +745,7 @@ async function main(): Promise<void> {
       }, () => assertTurnBindingCurrent(binding, settings, tokenProvider));
 
       for await (const evt of stream) {
+        if (signal.aborted) return;
         assertTurnBindingCurrent(binding, settings, tokenProvider);
         if (evt.type === 'text') {
           fullResponse += evt.delta;
@@ -780,6 +802,18 @@ async function main(): Promise<void> {
         }
       }
 
+      if (signal.aborted) return;
+      assertTurnBindingCurrent(binding, settings, tokenProvider);
+      if (!fullResponse.trim()) {
+        // A completed empty stream otherwise leaves a permanent loading
+        // skeleton and replaces a permission prompt or status with a blank.
+        if (!activePrompt) {
+          const retry = 'No reply. Please ask again.';
+          chatView.updateLastAssistantMessage(retry);
+          await safeHud(() => showHudStatus(retry, '', binding));
+        }
+        return;
+      }
       await flushGlasses(true);
       assertTurnBindingCurrent(binding, settings, tokenProvider);
 
@@ -788,6 +822,7 @@ async function main(): Promise<void> {
         tts.speak(fullResponse);
       }
     } catch (e) {
+      if (signal.aborted) return;
       if (!isTurnBindingCurrent(binding, settings, tokenProvider)) {
         if (activePrompt?.binding === binding) activePrompt = null;
         return;
@@ -801,8 +836,9 @@ async function main(): Promise<void> {
       chatView.updateLastAssistantMessage(`❌ Error: ${errMsg}`);
       await safeHud(() => showHudStatus(errMsg.slice(0, 60), 'ERROR', binding));
     } finally {
-      if (activeTurnMarker === turnMarker) activeTurnMarker = null;
-      if (activeAiBinding === binding) {
+      if (activeTurnMarker === turnMarker) {
+        activeTurnMarker = null;
+        currentAbortController = null;
         statusBar.setStatus(bridge ? 'connected' : 'disconnected');
         chatView.setProcessingState(false);
       }

@@ -160,15 +160,15 @@ describe('WhisperSTT', () => {
       expect(await stt.transcribe(new ArrayBuffer(4))).toBe('');
     });
 
-    it('throws with status and body text on a non-2xx response', async () => {
+    it('reports HTTP status without echoing a private transcription body', async () => {
       fetchMock.mockResolvedValue(
         new Response('bad audio format', { status: 400 })
       );
       const stt = new WhisperSTT('http://localhost:8080', 'key');
 
-      await expect(stt.transcribe(new ArrayBuffer(4))).rejects.toThrow(
-        /Whisper STT error 400.*bad audio format/s
-      );
+      await expect(stt.transcribe(new ArrayBuffer(4))).rejects.toMatchObject({
+        status: 400, message: 'Whisper STT error 400',
+      });
     });
 
     it('throws on a 5xx upstream failure', async () => {
