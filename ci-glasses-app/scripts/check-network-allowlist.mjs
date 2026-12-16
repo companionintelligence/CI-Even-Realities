@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const PORTAL_ORIGIN = 'https://hub.ci.computer';
+export const DEV_PORTAL_ORIGIN = 'https://hub.companionintelligence.com';
+const PORTAL_ORIGINS = new Set([PORTAL_ORIGIN, DEV_PORTAL_ORIGIN]);
 
 export function checkNetworkAllowlist(manifest, requireBridge = false) {
   const permissions = Array.isArray(manifest.permissions) ? manifest.permissions : [];
@@ -34,10 +36,10 @@ export function checkNetworkAllowlist(manifest, requireBridge = false) {
   if (new Set(whitelist).size !== whitelist.length) {
     errors.push('Duplicate network origins are not allowed.');
   }
-  if (!whitelist.includes(PORTAL_ORIGIN)) {
-    errors.push(`The CI-Portal sign-in origin ${PORTAL_ORIGIN} is missing.`);
+  if (!whitelist.some((origin) => PORTAL_ORIGINS.has(origin))) {
+    errors.push(`A CI-Portal sign-in origin (${[...PORTAL_ORIGINS].join(' or ')}) is missing.`);
   }
-  if (requireBridge && !whitelist.some((origin) => origin !== PORTAL_ORIGIN)) {
+  if (requireBridge && !whitelist.some((origin) => !PORTAL_ORIGINS.has(origin))) {
     errors.push('Release packaging requires a second full HTTPS origin in app.json for Agent Hub. This check does not verify its service, ownership, or phone reachability.');
   }
   return errors;
