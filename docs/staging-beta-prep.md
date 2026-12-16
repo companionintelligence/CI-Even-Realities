@@ -23,6 +23,17 @@ The Even CLI and live registry agreed on minimum Even App 2.2.10.
 - The Ollama preset uses the installed alias on this Hub. The local model is
   instructed to keep answers short and explain its lack of personal Memory.
 
+### Host verification of the updated client
+
+Using an owner-authorized staging session and the actual 0.5.5
+`ApiAdapter` and `WhisperSTT` code from Node, the HTTPS connection and
+origin checks passed. An 11-word synthetic sample transcribed successfully.
+Six consecutive streamed turns reused one session ID and each yielded the
+expected answer. The fifth completed and the sixth correctly reported no
+Memory access. A separate app test covers voice release through the UI
+and verifies that completed turns do not trigger session cancellation.
+These checks exclude the physical microphone, lens display and lock cycle.
+
 ## First installed package
 
 [CI Companion 0.5.4](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses)
