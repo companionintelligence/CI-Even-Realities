@@ -108,6 +108,8 @@ Official [notification delivery](https://hub.evenrealities.com/docs/build/notifi
 uses a recipient ID that is not authentication. The Custom Agent sends only
 the latest message, so session persistence is mandatory. A common Portal
 identity should never turn a native Terminal token into a general Hub secret.
+Map the Widget binding code into an HTTPS POST body rather than a URL query,
+and rotate it when the owner unbinds the phone or glasses.
 
 ## Release slices
 
