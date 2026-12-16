@@ -34,6 +34,24 @@ Memory access. A separate app test covers voice release through the UI
 and verifies that completed turns do not trigger session cancellation.
 These checks exclude the physical microphone, lens display and lock cycle.
 
+### Installed beta check, 16 December 2026
+
+The owner’s iPhone installed 0.5.5 from **My plugins → Beta** in Even App.
+The plugin entry and CI Companion Settings both showed 0.5.5. The staging
+sign-in survived the update. Ask showed the compact orbit and “Hold to ask”
+in the G2 preview.
+
+One shortcut and five typed questions returned answers in the same
+conversation, including after returning from another app. The staging Hub
+returned HTTP 200 for all six chats. The fifth and sixth completed in
+155 ms and 92 ms on the server. Neither stalled or showed an empty answer.
+
+The phone showed each answer in chat and the G2 preview. The app updates
+that preview after the [display write](../ci-glasses-app/src/Main.ts#L719)
+completes. The Hub received no transcription requests during these six
+turns. The wearer still needs to check voice input, repeated spoken
+questions and visibility on the lenses on 0.5.5.
+
 ## First installed package
 
 [CI Companion 0.5.4](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses)
