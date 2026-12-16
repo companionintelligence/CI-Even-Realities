@@ -3,6 +3,11 @@
 Delivery and physical acceptance are tracked in
 [CI-Engineering #565](https://github.com/companionintelligence/CI-Engineering/issues/565).
 
+The [December interaction study](g2-design/README.md) refines this proposal
+around Today, Chats and Memory. It includes a working offline prototype,
+source comparisons and six native simulator frames. It keeps the public
+Routines candidate separate from connected development.
+
 ## Product decision
 
 Keep **CI Companion** as the single Even Hub app users install. Make its
