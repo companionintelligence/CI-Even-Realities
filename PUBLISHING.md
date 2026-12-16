@@ -2,14 +2,15 @@
 
 End-to-end guide for packaging `ci-glasses-app`, testing a beta on G2, and submitting it to Even Hub. The companion `agent-hub` is a separate Node service users run on their LAN.
 
-**0.5.4 release gate:** `ci-glasses-app/app.json` currently declares
-`permissions.network.whitelist: ["*"]`. [Even Hub's networking guide](https://hub.evenrealities.com/docs/build/networking#declaring-the-whitelist)
-requires full origins and says wildcards are unsupported. The packer accepting
-the manifest does not establish that a packaged app can reach CI-Portal or an
-agent backend. Keep the package as a draft artifact; resolve the destination
-policy and test the packaged beta on a phone and G2 before portal upload or
-review. Arbitrary user-entered backend origins require a supported relay or a
-package built for those exact origins.
+**0.5.4 release gate:** `ci-glasses-app/app.json` currently lists only the
+verified CI-Portal HTTPS origin. [Even Hub's networking guide](https://hub.evenrealities.com/docs/build/networking#declaring-the-whitelist)
+requires full origins and says wildcards are unsupported. The verified,
+phone-reachable HTTPS Agent Hub origin is still missing, so the release
+workflow refuses to attach a new draft asset. Add that exact origin only after
+its authenticated chat, transcription, and CORS paths are verified; then test
+the packaged beta on a phone and G2 before portal upload or review. Arbitrary
+user-entered backend origins require a supported fixed relay or a package
+built for those exact origins.
 Track the remediation in [CI-Engineering #564](https://github.com/companionintelligence/CI-Engineering/issues/564).
 
 ---
@@ -107,7 +108,8 @@ and this step on a GitHub-hosted runner. It needs no repository secrets.
 # Dry run (the default): the .ehpk is a workflow artifact, no release is touched
 gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main
 
-# Also attach it to a draft release v<app.json version> (bump the version first)
+# Also attach it to a draft release v<app.json version> after the bridge origin
+# is verified and included in app.json (bump the version first)
 gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main \
   -f attach_to_draft_release=true
 ```
@@ -219,7 +221,7 @@ git push --tags
 - [ ] `npm run build` produces `dist/` with `index.html`, JS, CSS
 - [ ] `app.json` version bumped (semver) — currently `0.5.4`
 - [ ] Backend URL field in Settings defaults to a phone-reachable origin (today: `http://localhost:8080` points at the phone, not a host on its LAN)
-- [ ] Replace unsupported `permissions.network.whitelist: ["*"]` with full HTTPS origins for CI-Portal and every packaged backend destination, or route user-selected backends through a fixed, allowlisted relay; verify egress and CORS on a packaged phone build
+- [ ] Add the verified phone-reachable Agent Hub HTTPS origin beside `https://hub.ci.computer` in `permissions.network.whitelist`; verify egress and CORS on a packaged phone build
 - [ ] "Sign in with Companion Intelligence" (CI-Portal OIDC) reaches the configured issuer; signed-out API-key mode still works
 - [ ] CI-Hub quick-connect fills a valid Ollama/Hermes/OpenClaw backend from a Hub base URL
 - [ ] Manually smoke-tested in the Even Hub simulator against at least one live backend (recommend Ollama)
@@ -249,7 +251,7 @@ The portal validates `app.json` against a fixed schema. The current file is:
   "permissions": [
     { "name": "g2-microphone", "desc": "Capture voice queries from the G2 glasses for STT." },
     { "name": "phone-microphone", "desc": "Capture voice queries when you tap the phone microphone button." },
-    { "name": "network", "desc": "Sign in with Companion Intelligence (CI-Portal OIDC) and send prompts to your configured AI backend …", "whitelist": ["*"] }
+    { "name": "network", "desc": "Sign in with Companion Intelligence. Chat and voice require an approved Agent Hub origin in the package.", "whitelist": ["https://hub.ci.computer"] }
   ],
   "supported_languages": ["en"]
 }
@@ -267,7 +269,7 @@ The portal validates `app.json` against a fixed schema. The current file is:
 | `entrypoint` | Must exist inside the packed `dist/` folder. |
 | `permissions[].name` | One of: `g2-microphone`, `phone-microphone`, `album`, `location`, `network`, `camera`. |
 | `permissions[].desc` | ≤ 300 chars; user-visible justification. |
-| `permissions[].whitelist` | Network only. Full origins such as `https://api.example.com`; bare hosts and wildcards, including the current `["*"]`, are unsupported. The packaged WebView also enforces CORS. |
+| `permissions[].whitelist` | Network only. Full origins such as `https://api.example.com`; bare hosts and wildcards are unsupported. The packaged WebView also enforces CORS. The current Portal-only list is insufficient for a working agent beta. |
 | `supported_languages` | ISO codes. We only ship English right now. |
 
 The phone button uses the declared `phone-microphone` permission through the Even Hub SDK; the G2 touchbar uses `g2-microphone`. Re-pack after changing either permission.

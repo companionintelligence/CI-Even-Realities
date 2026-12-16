@@ -42,7 +42,8 @@ export interface HubPreset {
 }
 
 /**
- * Normalize a Hub base URL to `scheme://host` (no port, no trailing slash).
+ * Normalize a Hub base URL. HTTPS inputs designate the complete Agent Hub
+ * origin, including any reverse-proxy port; legacy HTTP Hub hosts use 8787.
  * Accepts bare hosts ("ci-hub.local"), full URLs, and IPs; defaults to http
  * (the CI tailnet has no HTTPS — see core-1 deploy notes).
  */
@@ -54,7 +55,7 @@ export function hubHost(hubBaseUrl: string): string {
     : `http://${trimmed}`;
   try {
     const u = new URL(withScheme);
-    return `${u.protocol}//${u.hostname}`;
+    return u.protocol === 'https:' ? u.origin : `${u.protocol}//${u.hostname}`;
   } catch {
     return 'http://localhost';
   }
@@ -63,7 +64,9 @@ export function hubHost(hubBaseUrl: string): string {
 /** Build the standardized presets for a given Hub base host. */
 export function hubPresets(hubBaseUrl: string): HubPreset[] {
   const host = hubHost(hubBaseUrl);
-  const agentHubUrl = `${host}:${HUB_PORTS.agentHub}`;
+  const agentHubUrl = host.startsWith('https://')
+    ? host
+    : `${host}:${HUB_PORTS.agentHub}`;
   return [
     {
       // First on purpose — the "just talk to it" default for new users.

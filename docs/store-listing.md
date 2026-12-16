@@ -25,8 +25,8 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 
 ## Description
 
-> CI Companion turns your Even Realities G2 into a voice-driven front-end for the
-> AI agent of your choice. Long-press the G2 touchbar or tap the phone microphone
+> CI Companion turns your Even Realities G2 into a voice-driven front-end for a
+> configured Companion Agent Hub. Long-press the G2 touchbar or tap the phone microphone
 > button to ask a question, then watch the
 > answer stream onto the MicroLED display. When the connected agent supplies
 > an approval prompt, a deliberate double-tap approves and a single tap denies.
@@ -35,14 +35,12 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 > CI-Portal identity (OpenID Connect) — no API keys to paste, and your session
 > refreshes itself. Prefer to bring your own key? API-key mode still works.
 >
-> **One-tap CI-Hub connection.** Point at your CI-Hub and pick a service — Ollama,
-> Hermes, or OpenClaw — and the backend URL, kind, and model are filled in for you.
+> **CI-Hub connection.** When your installed build includes your Hub's HTTPS
+> origin, pick Ollama, Hermes, or OpenClaw to fill in the backend kind and model.
 >
-> Connect to a backend supported by the installed build:
-> • **OpenAI / Claude / Gemini** via a configured OpenAI-compatible endpoint
-> • **Local LLMs** through Ollama, vLLM, llama.cpp (Hermes, Llama, Qwen…)
-> • **Coding agents** — Claude Code or Codex CLI, via the source-available `agent-hub`
-> • **OpenClaw** Gateway
+> The Agent Hub can route to supported targets when configured there, including
+> local LLMs, Hermes, OpenClaw, Claude Code, and Codex CLI. Direct arbitrary
+> backend URLs are outside this packaged private beta.
 >
 > Your prompts go to the backend you configure; optional Companion Memory also
 > sends conversation content to the Memory service connected to that backend.
@@ -55,15 +53,14 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 |---|---|
 | `g2-microphone` | Capture voice queries from the G2 glasses for speech-to-text transcription. |
 | `phone-microphone` | Capture voice queries when you tap the phone microphone button. |
-| `network` | Sign in with Companion Intelligence (CI-Portal OIDC) and send transcribed prompts to your configured AI backend (CI-Hub Ollama/Hermes/OpenClaw, agent-hub on LAN, OpenAI, or any OpenAI-compatible URL) and stream the response. |
+| `network` | Sign in with Companion Intelligence and contact the approved Companion Agent Hub for voice transcription and chat. |
 
 **Release gate:** this copy is prepared for the portal, but 0.5.4 is not ready
-for upload. Its current manifest uses `network.whitelist: ["*"]`, while
+for upload. Its current manifest includes only the CI-Portal origin.
 [Even Hub requires full origins and does not support wildcards](https://hub.evenrealities.com/docs/build/networking#declaring-the-whitelist).
-The packaged backend destinations and CI-Portal origin must be covered by a
-supported allowlist or fixed relay, then verified on a phone and G2. Revise
-the network justification above to the actual reachable services before
-submitting the listing.
+Add the verified phone-reachable Agent Hub HTTPS origin, then verify sign-in,
+transcription, chat, and CORS on a packaged phone and G2. Confirm the network
+justification matches the final packaged destinations before submitting.
 The implementation gate is tracked in [CI-Engineering #564](https://github.com/companionintelligence/CI-Engineering/issues/564).
 
 Both microphone paths use the Even Hub SDK and send the captured audio to the

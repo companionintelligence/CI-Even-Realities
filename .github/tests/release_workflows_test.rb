@@ -234,6 +234,15 @@ test 'release-ehpk: attaching is opt-in' do
   check(job['permissions'] == { 'contents' => 'write' }, "permissions: #{job['permissions']}")
 end
 
+test 'release-ehpk: requires a verified bridge origin before packing' do
+  pack_steps = steps('release-ehpk.yml', 'pack')
+  gate = pack_steps.index { |step| step['name'] == 'Require packaged network destinations' }
+  build = pack_steps.index { |step| step['name'] == 'Pack .ehpk' }
+  check(!gate.nil? && !build.nil? && gate < build, 'network gate must precede packaging')
+  check(pack_steps[gate]['run'] == 'npm run check:allowlist -- --require-bridge',
+        'network gate must require a bridge origin')
+end
+
 test 'release-ehpk: says the artifact of a run can be downloaded' do
   Dir.mktmpdir do |dir|
     summary = File.join(dir, 'summary.md')

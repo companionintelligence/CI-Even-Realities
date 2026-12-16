@@ -203,9 +203,14 @@ Open the **Settings** tab. Two fast paths:
 
 Or configure the **AI Backend** card manually:
 
+During QR development, this can target any phone-reachable backend. A packaged
+Even Hub build can reach only the exact HTTPS origins in `app.json`; the current
+0.5.4 manifest includes CI-Portal only and is waiting for a verified Agent Hub
+origin before beta packaging. `localhost` on the phone is the phone itself.
+
 | Field | Default | Description |
 |---|---|---|
-| Backend URL | `http://localhost:8080` | Base URL of any OpenAI-compatible server |
+| Backend URL | `http://localhost:8080` | Development placeholder; replace with a phone-reachable, packaged-allowlisted Agent Hub origin |
 | API Key | `ci-local-key` | Bearer token (ignored once you sign in with OIDC) |
 | Model | `ci-companion` | Model name forwarded to the backend |
 | API Mode | `auto` | `auto` probes the server; or force `completions` / `responses` |
@@ -215,11 +220,12 @@ Or configure the **AI Backend** card manually:
 ### 5 — Build for production / Even Hub upload
 
 ```bash
-npm run pack:ehpk   # builds dist/ and writes ci-companion.ehpk
+npm run pack:ehpk   # builds a diagnostic EHPK; release gate needs a bridge origin
 ```
 
-Upload `ci-companion.ehpk` by hand in the Even Hub developer console: the locked
-Even Hub CLI (0.1.13) has no upload or publish command.
+Keep this package local until the release allowlist and phone/G2 beta gates pass.
+The locked packer (0.1.13) has no upload command; Even Hub CLI 0.3.1 supports
+private upload and beta assignment, while public review remains in the portal.
 [`PUBLISHING.md`](PUBLISHING.md) is the runbook.
 
 GitHub can build the same file: `ci.yml` uploads it as a workflow artifact, and

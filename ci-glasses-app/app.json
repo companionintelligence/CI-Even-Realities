@@ -18,8 +18,8 @@
     },
     {
       "name": "network",
-      "desc": "Sign in with Companion Intelligence (CI-Portal OIDC) and send transcribed prompts to your configured AI backend (CI-Hub Ollama/Hermes/OpenClaw, agent-hub on LAN, OpenAI, or any OpenAI-compatible URL) and stream the response.",
-      "whitelist": ["*"]
+      "desc": "Sign in with Companion Intelligence. Chat and voice require an approved Agent Hub origin in the package.",
+      "whitelist": ["https://hub.ci.computer"]
     }
   ],
   "supported_languages": ["en"]
