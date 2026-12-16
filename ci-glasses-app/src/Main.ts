@@ -33,6 +33,7 @@ import { MicCapture } from './audio/MicCapture.ts';
 import { TTSPlayer } from './audio/TTSPlayer.ts';
 import { WhisperSTT } from './stt/WhisperSTT.ts';
 import { GlassesRenderer, formatPromptCard } from './glasses/GlassesRenderer.ts';
+import { companionMenuAction, companionMenuStatus } from './glasses/CompanionMenu.ts';
 import { glassesInputAction, glassesMicAction } from './glasses/InputRouting.ts';
 import { submitPromptDecision } from './glasses/PromptDecision.ts';
 import { handleRootDoubleTap } from './glasses/RootGesture.ts';
@@ -172,6 +173,7 @@ async function main(): Promise<void> {
   let sessionBinding: TurnBinding | null = null;
   let currentAbortController: AbortController | null = null;
   let activeAiBinding: TurnBinding | null = null;
+  let activeTurnMarker: symbol | null = null;
 
   /** Currently displayed permission prompt, if any. */
   let activePrompt: {
@@ -221,6 +223,7 @@ async function main(): Promise<void> {
   root.appendChild(viewContainer);
 
   // Views
+  let menuCapabilities = { ...UNVERIFIED_HOME_CAPABILITIES };
   const homeView = new HomeView(viewContainer, showChat, showSettings);
   const chatView = new ChatView(viewContainer, statusBar);
   const settingsView = new SettingsView(viewContainer, settings, adapter, authPanel);
@@ -236,8 +239,10 @@ async function main(): Promise<void> {
     currentAbortController?.abort();
     currentAbortController = null;
     activeAiBinding = null;
+    activeTurnMarker = null;
     sessionBinding = null;
     activePrompt = null;
+    settingsView.invalidateConnection();
     adapter.clearHistory();
     tts.stop();
     chatView.clearConversation();
@@ -262,10 +267,12 @@ async function main(): Promise<void> {
     }
   });
   settingsView.onConnectionTested((result) => {
-    homeView.updateCapabilities(fromConnectionResult(result));
+    menuCapabilities = fromConnectionResult(result);
+    homeView.updateCapabilities(menuCapabilities);
   });
   settingsView.onConnectionInvalidated(() => {
-    homeView.updateCapabilities(UNVERIFIED_HOME_CAPABILITIES);
+    menuCapabilities = { ...UNVERIFIED_HOME_CAPABILITIES };
+    homeView.updateCapabilities(menuCapabilities);
   });
 
   chatView.hide();
@@ -316,6 +323,14 @@ async function main(): Promise<void> {
   let glassesMic: MicCapture | null = null;
   let phoneMic: MicCapture | null = null;
   let renderer: GlassesRenderer | null = null;
+  type MicSource = 'glasses' | 'phone';
+  let activeCapture: {
+    source: MicSource;
+    mic: MicCapture;
+    ready: Promise<void>;
+    binding: TurnBinding;
+  } | null = null;
+  let micProcessing = false;
 
   try {
     bridge = await waitForEvenAppBridge();
@@ -379,6 +394,26 @@ async function main(): Promise<void> {
 
     // ── Ring / touchbar gesture handling ──────────────────────────────────
     bridge.onEvenHubEvent(async (event) => {
+      if (event.menuItemClickEvent) {
+        const menuAction = companionMenuAction(event);
+        // A menu click is not a page tap, approval, or mic event. Keep a
+        // pending action or recording visible rather than replacing its card.
+        if (menuAction && !activePrompt && !activeCapture && !micProcessing && !activeTurnMarker) {
+          const menuBinding = captureTurnBinding(settings, tokenProvider);
+          const selectedBackend = untrustedBackendOverride
+            ? effectiveCfg.backendKind
+            : settings.get().backendKind;
+          const status = companionMenuStatus(menuAction, menuCapabilities, selectedBackend);
+          await safeHud(async () => {
+            if (!isTurnBindingCurrent(menuBinding, settings, tokenProvider)) return;
+            if (!renderer) return;
+            await renderer.displayText(status.message, status.context);
+            if (!isTurnBindingCurrent(menuBinding, settings, tokenProvider)) return;
+            chatView.updateGlassesPreview(status.message, status.context);
+          });
+        }
+        return;
+      }
       const inputAction = glassesInputAction(event);
       const micAction = glassesMicAction(event);
 
@@ -437,15 +472,6 @@ async function main(): Promise<void> {
   }
 
   // ── Voice pipeline ────────────────────────────────────────────────────────
-  type MicSource = 'glasses' | 'phone';
-  let activeCapture: {
-    source: MicSource;
-    mic: MicCapture;
-    ready: Promise<void>;
-    binding: TurnBinding;
-  } | null = null;
-  let micProcessing = false;
-
   /**
    * Fire a HUD update without letting a render failure break the app flow.
    * The phone webview is the source of truth; the glasses display is
@@ -560,6 +586,8 @@ async function main(): Promise<void> {
   async function sendToAI(userText: string, inheritedBinding?: TurnBinding): Promise<void> {
     const binding = inheritedBinding ?? captureTurnBinding(settings, tokenProvider);
     if (!isTurnBindingCurrent(binding, settings, tokenProvider)) return;
+    const turnMarker = Symbol('g2-turn');
+    activeTurnMarker = turnMarker;
     const turnConfig = untrustedBackendOverride ? effectiveCfg : settings.get();
     // Keep the selected target label tied to this turn even if Settings
     // changes while its stream is still in flight.
@@ -590,6 +618,7 @@ async function main(): Promise<void> {
       console.error('Failed to update glasses thinking status:', e);
     }
     if (!isTurnBindingCurrent(binding, settings, tokenProvider)) {
+      if (activeTurnMarker === turnMarker) activeTurnMarker = null;
       if (activeAiBinding === binding) {
         activeAiBinding = null;
         statusBar.setStatus(bridge ? 'connected' : 'disconnected');
@@ -736,6 +765,7 @@ async function main(): Promise<void> {
       chatView.updateLastAssistantMessage(`❌ Error: ${errMsg}`);
       await safeHud(() => showHudStatus(`❌ ${errMsg.slice(0, 60)}`, 'REQUEST / ERROR', binding));
     } finally {
+      if (activeTurnMarker === turnMarker) activeTurnMarker = null;
       if (activeAiBinding === binding) {
         statusBar.setStatus(bridge ? 'connected' : 'disconnected');
         chatView.setProcessingState(false);

@@ -19,6 +19,7 @@ import {
   TextContainerUpgrade,
   StartUpPageCreateResult,
 } from '@evenrealities/even_hub_sdk';
+import { createCompanionMenu } from './CompanionMenu.ts';
 
 const CARD_WIDTH_PX = 528;
 const CARD_INSET_PX = 11; // 10 px padding + 1 px border on each side
@@ -115,6 +116,7 @@ export class GlassesRenderer {
     const container = new CreateStartUpPageContainer({
       containerTotalNum: 3,
       textObject: pageText('', startupContext),
+      menuObject: createCompanionMenu(),
     });
 
     const result = await this.bridge.createStartUpPageContainer(container);
@@ -340,6 +342,8 @@ export class GlassesRenderer {
     const container = new RebuildPageContainer({
       containerTotalNum: 3,
       textObject: pageText(text, context),
+      // Omitting menuObject from a rebuild clears every custom action item.
+      menuObject: createCompanionMenu(),
     });
     if (generation !== this.sessionGeneration) return false;
     const ok = await this.bridge.rebuildPageContainer(container);

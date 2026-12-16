@@ -12,8 +12,9 @@ Technical details about the Even Realities G2 MicroLED display and how `GlassesR
 4. [Pagination](#pagination)
 5. [BLE update strategy](#ble-update-strategy)
 6. [Ring gesture navigation](#ring-gesture-navigation)
-7. [SDK display APIs](#sdk-display-apis)
-8. [Design guidelines](#design-guidelines)
+7. [Contextual menu](#contextual-menu)
+8. [SDK display APIs](#sdk-display-apis)
+9. [Design guidelines](#design-guidelines)
 
 ---
 
@@ -78,9 +79,8 @@ returns a solid green frame on both this branch and unchanged main, so the
 physical glasses layout still needs checking.
 
 The phone's Today/Ask/Place + Go/Agents front door labels planned routes and
-native Even Terminal separately. It does not add the five-action contextual
-menu to the glasses; the glasses still use the existing Ask, page, and prompt
-gestures.
+native Even Terminal separately. The five-item glasses menu gives read-only
+status and setup guidance; it does not make planned data routes live.
 
 ---
 
@@ -194,6 +194,52 @@ Once a response is fully rendered, users navigate with the **Even Ring** or touc
 `FOREGROUND_ENTER_EVENT` and `FOREGROUND_EXIT_EVENT` describe the system menu
 overlay and do not start or stop recording.
 
+## Contextual menu
+
+The [Even Hub contextual menu](https://hub.evenrealities.com/docs/build/contextual-menu)
+is attached to the same page as the three text slots. The OS keeps its own
+Display off, Brightness, and Close items around these five Companion actions.
+The menu click is a separate `menuItemClickEvent`, so the handler returns before
+tap, double-tap, scroll, or microphone routing. Unknown menu IDs also return
+without falling through to a tap. A pending approval, voice capture, or agent
+turn is not replaced by menu guidance.
+
+| Item | ID | Current behavior |
+|---|---:|---|
+| Today | 101 | Says the next-action Widget is planned and points to phone Home. |
+| Ask | 102 | Shows the route state learned from phone Test Connection and explains the long-press voice gesture. A route check does not prove chat or STT. |
+| Remember | 103 | Gives Memory setup guidance. It only calls a route advertised when the authenticated Hub capability check passed **and** Memory is the selected target. No recall starts from a menu tap. |
+| Go | 104 | Says Compass guidance is not connected to this HUD and points to the phone. |
+| Agents | 105 | Points to native Even Terminal for live coding; Companion status handoff remains planned. |
+
+`menuObject` is present on both the startup page and every fallback rebuild.
+Omitting it on a rebuild would clear the Companion menu. Exactly one text slot
+still has `isEventCapture: 1`; a menu click does not depend on that slot.
+Simulator 0.9 or newer can draw the OS menu, while the pinned 0.7.3 simulator
+in this repository cannot. A physical G2 must still verify the menu overlay,
+item selection, microphone handoff, pagination, and approval/denial gestures
+before including this slice in a beta.
+
+### Simulator 0.9.5 check (2026-12-16)
+
+An isolated simulator 0.9.5 install loaded this branch at `cd06fe2` from a
+local Vite server. Its automation API opened the contextual menu and selected
+each item with `context_menu`, zero to four `down` actions, then `click`.
+The WebView event log reported `menuItemClickEvent.itemID` 101, 102, 103,
+104, and 105 in order; the HUD showed the corresponding Today, Ask, Remember,
+Go, and Agents status cards. Menu open and close sent foreground events 4 and
+5, not microphone events. This is simulated input and display evidence; it
+does not verify Bluetooth, a signed-in route, live Memory, or physical gestures.
+
+![Five Companion items in simulator 0.9.5](ui/g2-context-menu-simulator-095.png)
+
+![Today status after selecting menu item 101 in simulator 0.9.5](ui/g2-today-menu-selection-simulator-095.png)
+
+The simulator screenshot endpoint returns a transparent RGBA framebuffer. The
+previews above composite that framebuffer over black for legibility; their text
+and layout are otherwise unchanged. This simulator view does not establish
+which permanent system items a specific G2 firmware will show.
+
 ---
 
 ## SDK display APIs
@@ -206,6 +252,7 @@ Called once after the bridge is ready:
 const container = new CreateStartUpPageContainer({
   containerTotalNum: 3,
   textObject: pageText('', 'READY / ASK'),
+  menuObject: createCompanionMenu(),
 });
 await bridge.createStartUpPageContainer(container);
 ```

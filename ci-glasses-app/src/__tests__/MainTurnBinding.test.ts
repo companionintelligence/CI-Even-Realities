@@ -12,10 +12,24 @@ const state = vi.hoisted(() => ({
   send: vi.fn(),
   approve: vi.fn(async (..._args: unknown[]) => true),
   promptCard: vi.fn(async () => undefined),
+  menuDisplay: vi.fn(async (_message: string, _context: string) => undefined),
   reset: vi.fn(async () => undefined),
   ttsStop: vi.fn(),
   hud: vi.fn(async (_message: string) => undefined),
   shutdown: vi.fn(async () => undefined),
+  testConnection: vi.fn(async () => ({
+    reachable: true,
+    supportsCompletions: true,
+    supportsResponses: true,
+    hub: {
+      service: 'ci-glasses-agent-hub' as const,
+      version: 1 as const,
+      auth: 'portal' as const,
+      kinds: ['memory' as const],
+      defaultRoute: 'memory' as const,
+      features: { transcription: true, memoryAugmentation: true },
+    },
+  })),
   eventMode: 'text' as 'text' | 'prompt' | 'status',
 }));
 
@@ -87,7 +101,7 @@ vi.mock('../glasses/GlassesRenderer.ts', () => ({
   GlassesRenderer: class {
     async init() { return true; }
     async showStatus(message: string) { return state.hud(message); }
-    async displayText() { return undefined; }
+    async displayText(message: string, context: string) { return state.menuDisplay(message, context); }
     async displayPromptCard() { return state.promptCard(); }
     async resetSession() { return state.reset(); }
     async nextPage() { return undefined; }
@@ -102,6 +116,7 @@ vi.mock('../ai/ApiAdapter.ts', () => ({
     setTokenProvider() { /* no-op */ }
     clearHistory() { /* no-op */ }
     async cancelSession() { /* no-op */ }
+    async testConnection() { return state.testConnection(); }
     async approvePrompt(...args: unknown[]) { return state.approve(...args); }
     async *sendMessageEvents(...args: unknown[]) {
       state.send(...args);
@@ -162,10 +177,12 @@ describe('Main turn binding', () => {
     state.send.mockClear();
     state.approve.mockClear();
     state.promptCard.mockClear();
+    state.menuDisplay.mockReset().mockResolvedValue(undefined);
     state.reset.mockClear();
     state.ttsStop.mockClear();
     state.hud.mockReset().mockResolvedValue(undefined);
     state.shutdown.mockClear();
+    state.testConnection.mockClear();
   });
 
   it('stops and discards audio captured for a previous backend before STT', async () => {
@@ -237,6 +254,81 @@ describe('Main turn binding', () => {
     releaseStatus();
     await vi.waitFor(() => expect(document.querySelector('.status-bar__text')?.textContent).toBe('Even app ready'));
     expect(document.querySelector('.glasses-preview__content')?.textContent).not.toContain('private old task');
+  });
+
+  it('drops an old Memory menu card and its advertised route after a backend switch', async () => {
+    await boot();
+    currentSettings().set({ backendKind: 'memory' });
+    document.querySelectorAll<HTMLButtonElement>('.tab-bar__tab')[2]?.click();
+    const testButton = Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent === 'Test Connection');
+    if (!testButton) throw new Error('Missing Test Connection button');
+    testButton.click();
+    await vi.waitFor(() => expect(state.testConnection).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Companion bridge access verified'));
+
+    let releaseMenu!: () => void;
+    const pendingMenu = new Promise<void>((resolve) => { releaseMenu = resolve; });
+    state.menuDisplay.mockImplementation(async (message: string) => {
+      if (message.includes('Memory route is advertised')) await pendingMenu;
+    });
+    const oldSelection = bridgeEvent()({ menuItemClickEvent: { itemID: 103 } });
+    await vi.waitFor(() => expect(state.menuDisplay).toHaveBeenCalledWith(
+      expect.stringContaining('Memory route is advertised'), 'REMEMBER / ROUTE'
+    ));
+
+    currentSettings().set({ baseUrl: 'https://new.example.test' });
+    expect(state.reset).toHaveBeenCalled();
+    releaseMenu();
+    await oldSelection;
+    expect(document.querySelector('.glasses-preview__content')?.textContent)
+      .not.toContain('Memory route is advertised');
+
+    await bridgeEvent()({ menuItemClickEvent: { itemID: 103 } });
+    expect(state.menuDisplay).toHaveBeenLastCalledWith(
+      expect.stringContaining('Choose Memory in phone Settings'), 'REMEMBER / SETUP'
+    );
+  });
+
+  it('discards a capability probe that finishes after an account switch', async () => {
+    await boot();
+    currentSettings().set({ backendKind: 'memory' });
+    let releaseProbe!: () => void;
+    const pendingProbe = new Promise<void>((resolve) => { releaseProbe = resolve; });
+    state.testConnection.mockImplementationOnce(async () => {
+      await pendingProbe;
+      return {
+        reachable: true,
+        supportsCompletions: true,
+        supportsResponses: true,
+        hub: {
+          service: 'ci-glasses-agent-hub' as const,
+          version: 1 as const,
+          auth: 'portal' as const,
+          kinds: ['memory' as const],
+          defaultRoute: 'memory' as const,
+          features: { transcription: true, memoryAugmentation: true },
+        },
+      };
+    });
+    document.querySelectorAll<HTMLButtonElement>('.tab-bar__tab')[2]?.click();
+    const testButton = Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent === 'Test Connection');
+    if (!testButton) throw new Error('Missing Test Connection button');
+    testButton.click();
+    await vi.waitFor(() => expect(state.testConnection).toHaveBeenCalledOnce());
+
+    await currentAuthStore().signIn({
+      accessToken: 'new-account', tokenType: 'Bearer', expiresAt: Date.now() + 60_000,
+      binding: { issuer: 'https://hub.ci.computer/api/auth', clientId: 'ci-even' },
+    });
+    releaseProbe();
+    await vi.waitFor(() => expect(document.body.textContent)
+      .toContain('Settings changed. Test the connection again.'));
+    await bridgeEvent()({ menuItemClickEvent: { itemID: 103 } });
+    expect(state.menuDisplay).toHaveBeenLastCalledWith(
+      expect.stringContaining('Choose Memory in phone Settings'), 'REMEMBER / SETUP'
+    );
   });
 
   it('clears visible chat and queued audio when an expired session fails to refresh', async () => {

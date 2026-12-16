@@ -60,7 +60,8 @@ export class SettingsView {
     this.onConnectionInvalidate = callback;
   }
 
-  private invalidateConnection(): void {
+  /** Discard in-flight probes when the account changes outside this panel. */
+  invalidateConnection(): void {
     this.connectionVersion += 1;
     this.onConnectionInvalidate?.();
   }
