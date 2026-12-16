@@ -28,8 +28,8 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 > CI Companion turns your Even Realities G2 into a voice-driven front-end for the
 > AI agent of your choice. Long-press the G2 touchbar or tap the phone microphone
 > button to ask a question, then watch the
-> answer stream onto the MicroLED display, and approve agent permission prompts
-> with a double-tap (a single tap denies).
+> answer stream onto the MicroLED display. When the connected agent supplies
+> an approval prompt, a deliberate double-tap approves and a single tap denies.
 >
 > **Sign in with Companion Intelligence.** Authenticate once against your
 > CI-Portal identity (OpenID Connect) — no API keys to paste, and your session
@@ -38,8 +38,8 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 > **One-tap CI-Hub connection.** Point at your CI-Hub and pick a service — Ollama,
 > Hermes, or OpenClaw — and the backend URL, kind, and model are filled in for you.
 >
-> Bring your own backend, too:
-> • **OpenAI / Claude / Gemini** via any OpenAI-compatible endpoint
+> Connect to a backend supported by the installed build:
+> • **OpenAI / Claude / Gemini** via a configured OpenAI-compatible endpoint
 > • **Local LLMs** through Ollama, vLLM, llama.cpp (Hermes, Llama, Qwen…)
 > • **Coding agents** — Claude Code or Codex CLI, via the source-available `agent-hub`
 > • **OpenClaw** Gateway
@@ -56,6 +56,15 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 | `g2-microphone` | Capture voice queries from the G2 glasses for speech-to-text transcription. |
 | `phone-microphone` | Capture voice queries when you tap the phone microphone button. |
 | `network` | Sign in with Companion Intelligence (CI-Portal OIDC) and send transcribed prompts to your configured AI backend (CI-Hub Ollama/Hermes/OpenClaw, agent-hub on LAN, OpenAI, or any OpenAI-compatible URL) and stream the response. |
+
+**Release gate:** this copy is prepared for the portal, but 0.5.4 is not ready
+for upload. Its current manifest uses `network.whitelist: ["*"]`, while
+[Even Hub requires full origins and does not support wildcards](https://hub.evenrealities.com/docs/build/networking#declaring-the-whitelist).
+The packaged backend destinations and CI-Portal origin must be covered by a
+supported allowlist or fixed relay, then verified on a phone and G2. Revise
+the network justification above to the actual reachable services before
+submitting the listing.
+The implementation gate is tracked in [CI-Engineering #564](https://github.com/companionintelligence/CI-Engineering/issues/564).
 
 Both microphone paths use the Even Hub SDK and send the captured audio to the
 configured Whisper-compatible backend. The [app privacy disclosure](privacy.md)
@@ -106,7 +115,12 @@ these simulator screenshots do not establish those beta results.
   Whisper-compatible backend.
 - Removed the Web Speech choice because it started phone recognition only after
   discarding a G2 recording.
-- Declared phone microphone permission. Both mics, G2 replies and optional
+- Declared phone microphone permission, and corrected permission-prompt HUD
+  text and feedback so approval and denial are clear.
+- Fixed G2 text-page gesture capture and routing: tap denies an active prompt,
+  double-tap approves it or opens the root exit confirmation, and scrolling
+  changes pages. Opening the system menu no longer starts the microphone.
+- Both mics, gesture handling, exit and relaunch, G2 replies, and optional
   spoken output after phone lock still require packaged beta testing.
 
 ## Release notes — 0.5.3 (previous)
