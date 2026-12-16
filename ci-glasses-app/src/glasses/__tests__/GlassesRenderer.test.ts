@@ -5,6 +5,7 @@ import {
   CreateStartUpPageContainer,
   RebuildPageContainer,
   TextContainerUpgrade,
+  validateEvenHubPageContainer,
 } from '@evenrealities/even_hub_sdk';
 import { GlassesRenderer, wordWrap, paginate } from '../GlassesRenderer.ts';
 
@@ -28,6 +29,7 @@ describe('input capture', () => {
 
     await renderer.init();
     const initial = createStartUpPageContainer.mock.calls[0][0];
+    expect(validateEvenHubPageContainer(initial)).toEqual({ valid: true });
     expect(initial.containerTotalNum).toBe(3);
     expect(initial.textObject?.filter((part) => part.isEventCapture === 1)).toHaveLength(1);
     expect(initial.textObject?.find((part) => part.containerName === 'main')).toMatchObject({
@@ -43,13 +45,20 @@ describe('input capture', () => {
       content: 'READY / ASK',
       isEventCapture: 0,
     });
+    expect(initial.menuObject?.menuItems?.map((item) => item.itemName)).toEqual([
+      'Today', 'Ask', 'Remember', 'Go', 'Agents',
+    ]);
 
     textContainerUpgrade.mockResolvedValue(false);
     await renderer.displayText('hello');
     const rebuilt = rebuildPageContainer.mock.calls[0][0];
+    expect(validateEvenHubPageContainer(rebuilt)).toEqual({ valid: true });
     expect(rebuilt.containerTotalNum).toBe(3);
     expect(rebuilt.textObject?.filter((part) => part.isEventCapture === 1)).toHaveLength(1);
     expect(rebuilt.textObject?.find((part) => part.containerName === 'main')?.content).toBe('hello');
+    expect(rebuilt.menuObject?.menuItems?.map((item) => item.itemID)).toEqual([
+      101, 102, 103, 104, 105,
+    ]);
   });
 
   it('updates context once per state change, then streams only the answer slot', async () => {

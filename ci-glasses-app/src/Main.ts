@@ -33,6 +33,7 @@ import { MicCapture } from './audio/MicCapture.ts';
 import { TTSPlayer } from './audio/TTSPlayer.ts';
 import { WhisperSTT } from './stt/WhisperSTT.ts';
 import { GlassesRenderer, formatPromptCard } from './glasses/GlassesRenderer.ts';
+import { companionMenuAction, companionMenuStatus } from './glasses/CompanionMenu.ts';
 import { glassesInputAction, glassesMicAction } from './glasses/InputRouting.ts';
 import { submitPromptDecision } from './glasses/PromptDecision.ts';
 import { handleRootDoubleTap } from './glasses/RootGesture.ts';
@@ -195,14 +196,17 @@ async function main(): Promise<void> {
   root.appendChild(viewContainer);
 
   // Views
+  let menuCapabilities = { ...UNVERIFIED_HOME_CAPABILITIES };
   const homeView = new HomeView(viewContainer, showChat, showSettings);
   const chatView = new ChatView(viewContainer, statusBar);
   const settingsView = new SettingsView(viewContainer, settings, adapter, authPanel);
   settingsView.onConnectionTested((result) => {
-    homeView.updateCapabilities(fromConnectionResult(result));
+    menuCapabilities = fromConnectionResult(result);
+    homeView.updateCapabilities(menuCapabilities);
   });
   settingsView.onConnectionInvalidated(() => {
-    homeView.updateCapabilities(UNVERIFIED_HOME_CAPABILITIES);
+    menuCapabilities = { ...UNVERIFIED_HOME_CAPABILITIES };
+    homeView.updateCapabilities(menuCapabilities);
   });
 
   chatView.hide();
@@ -253,6 +257,15 @@ async function main(): Promise<void> {
   let glassesMic: MicCapture | null = null;
   let phoneMic: MicCapture | null = null;
   let renderer: GlassesRenderer | null = null;
+  let currentAbortController: AbortController | null = null;
+  type MicSource = 'glasses' | 'phone';
+  let activeCapture: {
+    source: MicSource;
+    mic: MicCapture;
+    ready: Promise<void>;
+  } | null = null;
+  let micProcessing = false;
+  let activeTurnMarker: symbol | null = null;
 
   try {
     bridge = await waitForEvenAppBridge();
@@ -314,6 +327,23 @@ async function main(): Promise<void> {
 
     // ── Ring / touchbar gesture handling ──────────────────────────────────
     bridge.onEvenHubEvent(async (event) => {
+      if (event.menuItemClickEvent) {
+        const menuAction = companionMenuAction(event);
+        // A menu click is not a page tap, approval, or mic event. Keep a
+        // pending action or recording visible rather than replacing its card.
+        if (menuAction && !activePrompt && !activeCapture && !micProcessing && !activeTurnMarker) {
+          const selectedBackend = untrustedBackendOverride
+            ? effectiveCfg.backendKind
+            : settings.get().backendKind;
+          const status = companionMenuStatus(menuAction, menuCapabilities, selectedBackend);
+          await safeHud(async () => {
+            if (!renderer) return;
+            await renderer.displayText(status.message, status.context);
+            chatView.updateGlassesPreview(status.message, status.context);
+          });
+        }
+        return;
+      }
       const inputAction = glassesInputAction(event);
       const micAction = glassesMicAction(event);
 
@@ -366,15 +396,6 @@ async function main(): Promise<void> {
   }
 
   // ── Voice pipeline ────────────────────────────────────────────────────────
-  let currentAbortController: AbortController | null = null;
-  type MicSource = 'glasses' | 'phone';
-  let activeCapture: {
-    source: MicSource;
-    mic: MicCapture;
-    ready: Promise<void>;
-  } | null = null;
-  let micProcessing = false;
-
   /**
    * Fire a HUD update without letting a render failure break the app flow.
    * The phone webview is the source of truth; the glasses display is
@@ -467,6 +488,8 @@ async function main(): Promise<void> {
   }
 
   async function sendToAI(userText: string): Promise<void> {
+    const turnMarker = Symbol('g2-turn');
+    activeTurnMarker = turnMarker;
     // Keep the selected target label tied to this turn even if Settings
     // changes while its stream is still in flight.
     const selectedKind = untrustedBackendOverride
@@ -612,6 +635,7 @@ async function main(): Promise<void> {
       chatView.updateLastAssistantMessage(`❌ Error: ${errMsg}`);
       await safeHud(() => showHudStatus(`❌ ${errMsg.slice(0, 60)}`, 'REQUEST / ERROR'));
     } finally {
+      if (activeTurnMarker === turnMarker) activeTurnMarker = null;
       statusBar.setStatus(bridge ? 'connected' : 'disconnected');
       chatView.setProcessingState(false);
     }
