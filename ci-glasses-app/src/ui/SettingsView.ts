@@ -28,6 +28,9 @@ export interface AuthPanel {
 
 export class SettingsView {
   private el: HTMLElement;
+  private onConnectionTest?: (result: Awaited<ReturnType<ApiAdapter['testConnection']>>) => void;
+  private onConnectionInvalidate?: () => void;
+  private connectionVersion = 0;
 
   constructor(
     private container: HTMLElement,
@@ -47,6 +50,19 @@ export class SettingsView {
 
   hide(): void {
     this.el.style.display = 'none';
+  }
+
+  onConnectionTested(callback: (result: Awaited<ReturnType<ApiAdapter['testConnection']>>) => void): void {
+    this.onConnectionTest = callback;
+  }
+
+  onConnectionInvalidated(callback: () => void): void {
+    this.onConnectionInvalidate = callback;
+  }
+
+  private invalidateConnection(): void {
+    this.connectionVersion += 1;
+    this.onConnectionInvalidate?.();
   }
 
   /** Re-render the panel (e.g. after sign-in state changes). */
@@ -125,12 +141,18 @@ export class SettingsView {
     const testResult = document.createElement('div');
 
     testBtn.addEventListener('click', async () => {
+      const testedVersion = this.connectionVersion;
       testBtn.disabled = true;
       testBtn.textContent = 'Testing…';
       testResult.textContent = '';
       testResult.className = '';
       try {
         const result = await this.adapter.testConnection();
+        if (testedVersion !== this.connectionVersion) {
+          testResult.textContent = 'Settings changed. Test the connection again.';
+          return;
+        }
+        this.onConnectionTest?.(result);
         testResult.className = `connection-result connection-result--${result.reachable ? 'ok' : 'error'}`;
         if (result.hub) {
           const selectedRoute = this.settings.get().backendKind === 'auto'
@@ -214,6 +236,7 @@ export class SettingsView {
         if (keepCompanionSignIn) this.settings.set({ authMode: 'oidc' });
         this.auth?.applyConfig();
         this.adapter.updateConfig(this.settings.get());
+        this.invalidateConnection();
         this.render();
       }
     });
@@ -264,6 +287,7 @@ export class SettingsView {
       outBtn.textContent = 'Sign out';
       outBtn.addEventListener('click', async () => {
         outBtn.disabled = true;
+        this.invalidateConnection();
         try {
           await auth.signOut();
           this.render();
@@ -281,6 +305,7 @@ export class SettingsView {
       inBtn.addEventListener('click', async () => {
         inBtn.disabled = true;
         this.settings.set({ authMode: 'oidc' });
+        this.invalidateConnection();
         auth.applyConfig();
         try {
           await auth.signIn();
@@ -327,6 +352,7 @@ export class SettingsView {
         manualBtn.disabled = true;
         try {
           this.settings.set({ authMode: 'oidc' });
+          this.invalidateConnection();
           auth.applyConfig();
           await auth.completeManual(manualInput.value.trim());
           this.render();
@@ -437,6 +463,7 @@ export class SettingsView {
     if (!preset) return;
     this.settings.set(preset.patch);
     this.adapter.updateConfig(this.settings.get());
+    this.invalidateConnection();
     this.render();
   }
 
@@ -507,6 +534,7 @@ export class SettingsView {
       card.addEventListener('click', () => {
         this.settings.set({ backendKind: k.value });
         this.adapter.updateConfig(this.settings.get());
+        this.invalidateConnection();
         this.render();
       });
       grid.appendChild(card);
@@ -552,6 +580,10 @@ export class SettingsView {
     input.addEventListener('change', () => {
       this.settings.set({ [key]: input.value } as Partial<BackendConfig>);
       this.adapter.updateConfig(this.settings.get());
+      if (key === 'baseUrl' || key === 'apiKey' || key === 'oidcIssuer' ||
+          key === 'oidcClientId' || key === 'oidcScope') {
+        this.invalidateConnection();
+      }
       opts.onChange?.();
     });
 

@@ -26,17 +26,19 @@ import {
 } from '@evenrealities/even_hub_sdk';
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
 
-import { Settings } from './config/Settings.ts';
+import { Settings, type BackendKind } from './config/Settings.ts';
 import { launchConfig } from './config/LaunchOverrides.ts';
 import { ApiAdapter } from './ai/ApiAdapter.ts';
 import { MicCapture } from './audio/MicCapture.ts';
 import { TTSPlayer } from './audio/TTSPlayer.ts';
 import { WhisperSTT } from './stt/WhisperSTT.ts';
-import { GlassesRenderer } from './glasses/GlassesRenderer.ts';
+import { GlassesRenderer, formatPromptCard } from './glasses/GlassesRenderer.ts';
 import { glassesInputAction, glassesMicAction } from './glasses/InputRouting.ts';
 import { submitPromptDecision } from './glasses/PromptDecision.ts';
 import { handleRootDoubleTap } from './glasses/RootGesture.ts';
 import { StatusBar } from './ui/StatusBar.ts';
+import { HomeView } from './ui/HomeView.ts';
+import { fromConnectionResult, UNVERIFIED_HOME_CAPABILITIES } from './companion/HomeCapabilities.ts';
 import { ChatView } from './ui/ChatView.ts';
 import { SettingsView, type AuthPanel } from './ui/SettingsView.ts';
 import { OidcClient } from './auth/OidcClient.ts';
@@ -47,6 +49,21 @@ import {
   StaticKeyProvider,
   type TokenProvider,
 } from './auth/TokenProvider.ts';
+
+/** This is the configured target, not proof of which model answered. */
+function answerContext(kind: BackendKind): string {
+  const target: Record<BackendKind, string> = {
+    openai: 'API',
+    'local-llm': 'LOCAL LLM',
+    'claude-cli': 'CLAUDE CLI',
+    'codex-cli': 'CODEX CLI',
+    openclaw: 'OPENCLAW',
+    hermes: 'HERMES',
+    memory: 'MEMORY',
+    auto: 'AUTO ROUTE',
+  };
+  return `ANSWER / TARGET ${target[kind]}`;
+}
 
 async function main(): Promise<void> {
   // ── State ─────────────────────────────────────────────────────────────────
@@ -164,14 +181,19 @@ async function main(): Promise<void> {
   const tabBar = document.createElement('div');
   tabBar.className = 'tab-bar';
 
+  const homeTab = document.createElement('button');
+  homeTab.className = 'tab-bar__tab tab-bar__tab--active';
+  homeTab.textContent = '◈ Home';
+
   const chatTab = document.createElement('button');
-  chatTab.className = 'tab-bar__tab tab-bar__tab--active';
-  chatTab.textContent = '💬 Chat';
+  chatTab.className = 'tab-bar__tab';
+  chatTab.textContent = '↗ Ask';
 
   const settingsTab = document.createElement('button');
   settingsTab.className = 'tab-bar__tab';
   settingsTab.textContent = '⚙️ Settings';
 
+  tabBar.appendChild(homeTab);
   tabBar.appendChild(chatTab);
   tabBar.appendChild(settingsTab);
   root.appendChild(tabBar);
@@ -185,24 +207,45 @@ async function main(): Promise<void> {
   root.appendChild(viewContainer);
 
   // Views
+  const homeView = new HomeView(viewContainer, showChat, showSettings);
   const chatView = new ChatView(viewContainer, statusBar);
   const settingsView = new SettingsView(viewContainer, settings, adapter, authPanel);
+  settingsView.onConnectionTested((result) => {
+    homeView.updateCapabilities(fromConnectionResult(result));
+  });
+  settingsView.onConnectionInvalidated(() => {
+    homeView.updateCapabilities(UNVERIFIED_HOME_CAPABILITIES);
+  });
 
+  chatView.hide();
   settingsView.hide();
 
+  function showHome(): void {
+    homeTab.classList.add('tab-bar__tab--active');
+    chatTab.classList.remove('tab-bar__tab--active');
+    settingsTab.classList.remove('tab-bar__tab--active');
+    homeView.show();
+    chatView.hide();
+    settingsView.hide();
+  }
   function showChat(): void {
+    homeTab.classList.remove('tab-bar__tab--active');
     chatTab.classList.add('tab-bar__tab--active');
     settingsTab.classList.remove('tab-bar__tab--active');
+    homeView.hide();
     chatView.show();
     settingsView.hide();
   }
   function showSettings(): void {
+    homeTab.classList.remove('tab-bar__tab--active');
     settingsTab.classList.add('tab-bar__tab--active');
     chatTab.classList.remove('tab-bar__tab--active');
+    homeView.hide();
     settingsView.show();
     chatView.hide();
   }
 
+  homeTab.addEventListener('click', showHome);
   chatTab.addEventListener('click', showChat);
   settingsTab.addEventListener('click', showSettings);
 
@@ -212,6 +255,7 @@ async function main(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const screen = params.get('screen');
   if (screen === 'settings') showSettings();
+  else if (screen === 'prompt' || screen === 'stream') showChat();
 
   // Update model display in status bar
   statusBar.setModel(settings.get().model);
@@ -224,6 +268,7 @@ async function main(): Promise<void> {
 
   try {
     bridge = await waitForEvenAppBridge();
+    homeView.setBridgeReady(true);
     statusBar.connectBridge(bridge);
     statusBar.setStatus('connected');
 
@@ -250,7 +295,9 @@ async function main(): Promise<void> {
     renderer = new GlassesRenderer(bridge);
     await renderer.init();
 
-    await renderer.showStatus('CI Companion ready');
+    const readyStatus = 'CI Companion ready';
+    await renderer.showStatus(readyStatus, 'READY / ASK');
+    chatView.updateGlassesPreview(readyStatus, 'READY / ASK');
 
     // `?screen=prompt` — render a synthetic permission_prompt card so the
     // simulator can capture portal screenshots. Disabled in production by
@@ -262,10 +309,12 @@ async function main(): Promise<void> {
         approveOption: 'approve',
         denyOption: 'deny',
       };
-      await renderer.displayPromptCard({
+      const demoCard = {
         tool: 'Bash',
         summary: 'Run `git push origin main` from /repo/ci-server?',
-      });
+      };
+      await renderer.displayPromptCard(demoCard);
+      chatView.updateGlassesPreview(formatPromptCard(demoCard), 'ACTION / REVIEW');
     }
     // `?screen=stream&q=<text>` — fire a real query through the configured
     // backend on boot so the simulator can capture a mid-stream HUD frame.
@@ -323,7 +372,9 @@ async function main(): Promise<void> {
     });
   } catch (err) {
     console.warn('Even Hub bridge not available — running in browser mode', err);
+    homeView.setBridgeReady(false);
     statusBar.setStatus('disconnected');
+    chatView.updateGlassesPreview('Glasses not connected', 'OFFLINE');
   }
 
   // ── Voice pipeline ────────────────────────────────────────────────────────
@@ -350,6 +401,13 @@ async function main(): Promise<void> {
     }
   }
 
+  /** Keep the phone preview aligned only after an SDK status write succeeds. */
+  async function showHudStatus(message: string, context: string): Promise<void> {
+    if (!renderer) return;
+    await renderer.showStatus(message, context);
+    chatView.updateGlassesPreview(message, context);
+  }
+
   async function handleMicStart(source: MicSource): Promise<void> {
     if (activeCapture || micProcessing) return;
     const mic = source === 'glasses' ? glassesMic : phoneMic;
@@ -370,8 +428,9 @@ async function main(): Promise<void> {
       if (activeCapture !== capture) return;
       statusBar.setStatus('recording');
       chatView.setMicState('recording');
-      await safeHud(() => renderer?.showStatus(
-        source === 'phone' ? '🎙 Listening on phone...' : '🎙 Listening on G2...'
+      await safeHud(() => showHudStatus(
+        source === 'phone' ? '🎙 Listening on phone...' : '🎙 Listening on G2...',
+        source === 'phone' ? 'LISTENING / PHONE' : 'LISTENING / G2'
       ));
     } catch (e) {
       console.error('Mic start failed:', e);
@@ -390,7 +449,7 @@ async function main(): Promise<void> {
     statusBar.setStatus('processing');
     chatView.setMicState('idle');
     chatView.setProcessingState(true);
-    await safeHud(() => renderer?.showStatus('⏳ Transcribing...'));
+    await safeHud(() => showHudStatus('⏳ Transcribing...', 'TRANSCRIBING'));
 
     let userText = '';
     try {
@@ -404,7 +463,7 @@ async function main(): Promise<void> {
       userText = await whisper.transcribe(audioBuffer, 'wav');
     } catch (e) {
       console.error('STT failed:', e);
-      await safeHud(() => renderer?.showStatus('❌ Transcription failed'));
+      await safeHud(() => showHudStatus('❌ Transcription failed', 'STT / ERROR'));
       statusBar.setStatus('connected');
       chatView.setProcessingState(false);
       return;
@@ -413,7 +472,7 @@ async function main(): Promise<void> {
     }
 
     if (!userText.trim()) {
-      await safeHud(() => renderer?.showStatus('(no speech detected)'));
+      await safeHud(() => showHudStatus('(no speech detected)', 'STT / NO SPEECH'));
       statusBar.setStatus('connected');
       chatView.setProcessingState(false);
       return;
@@ -423,6 +482,11 @@ async function main(): Promise<void> {
   }
 
   async function sendToAI(userText: string): Promise<void> {
+    // Keep the selected target label tied to this turn even if Settings
+    // changes while its stream is still in flight.
+    const selectedKind = untrustedBackendOverride
+      ? effectiveCfg.backendKind
+      : settings.get().backendKind;
     // Cancel any in-flight request before starting a new one — abort the
     // local fetch AND tell the hub to stop the superseded turn server-side,
     // since a dropped connection alone no longer does that (see
@@ -434,7 +498,7 @@ async function main(): Promise<void> {
     statusBar.setStatus('thinking');
     activePrompt = null;
     try {
-      await renderer?.showStatus('🤔 Thinking...');
+      await showHudStatus('🤔 Thinking...', 'THINKING');
     } catch (e) {
       console.error('Failed to update glasses thinking status:', e);
     }
@@ -470,7 +534,9 @@ async function main(): Promise<void> {
       if (!force && now - lastDisplayFlush < DISPLAY_THROTTLE_MS) return;
       lastDisplayFlush = now;
       try {
-        await renderer.displayText(fullResponse);
+        const context = answerContext(selectedKind);
+        await renderer.displayText(fullResponse, context);
+        chatView.updateGlassesPreview(fullResponse, context);
         hudDegradedThisTurn = false;
         statusBar.setHudDegraded(false);
       } catch (e) {
@@ -502,7 +568,7 @@ async function main(): Promise<void> {
           await flushGlasses();
         } else if (evt.type === 'agent_status') {
           const label = evt.label ?? evt.kind;
-          await safeHud(() => renderer?.showStatus(`⏳ ${label}`));
+          await safeHud(() => showHudStatus(`⏳ ${label}`, `AGENT / ${evt.kind.toUpperCase()}`));
           statusBar.setStatus(
             evt.kind === 'thinking' || evt.kind === 'awaiting_input'
               ? 'thinking'
@@ -527,14 +593,17 @@ async function main(): Promise<void> {
             content: `🔐 ${evt.tool}: ${evt.summary}`,
             timestamp: new Date(),
           });
-          await safeHud(() =>
-            renderer?.displayPromptCard({
+          const promptCard = {
               tool: evt.tool,
               summary: evt.summary,
               approveLabel: approveOpt?.label,
               denyLabel: denyOpt?.label,
-            })
-          );
+          };
+          await safeHud(async () => {
+            if (!renderer) return;
+            await renderer.displayPromptCard(promptCard);
+            chatView.updateGlassesPreview(formatPromptCard(promptCard), 'ACTION / REVIEW');
+          });
           statusBar.setStatus('thinking');
         } else if (evt.type === 'error') {
           throw new Error(evt.message);
@@ -542,7 +611,6 @@ async function main(): Promise<void> {
       }
 
       await flushGlasses(true);
-      chatView.updateGlassesPreview(fullResponse);
 
       const cfg = settings.get();
       if (cfg.ttsEnabled && fullResponse) {
@@ -557,7 +625,7 @@ async function main(): Promise<void> {
       const errMsg = e instanceof Error ? e.message : String(e);
       console.error('AI request failed:', e);
       chatView.updateLastAssistantMessage(`❌ Error: ${errMsg}`);
-      await safeHud(() => renderer?.showStatus(`❌ ${errMsg.slice(0, 60)}`));
+      await safeHud(() => showHudStatus(`❌ ${errMsg.slice(0, 60)}`, 'REQUEST / ERROR'));
     } finally {
       statusBar.setStatus(bridge ? 'connected' : 'disconnected');
       chatView.setProcessingState(false);
@@ -574,7 +642,7 @@ async function main(): Promise<void> {
     activePrompt = null;
     const result = await submitPromptDecision(
       () => adapter.approvePrompt(sessionId, prompt.id, optionId),
-      (message) => renderer?.showStatus(message),
+      (message) => showHudStatus(message, 'ACTION / RESULT'),
       hudMsg,
       'Failed - 2x tap: approve / tap: deny'
     );
@@ -615,7 +683,7 @@ async function main(): Promise<void> {
   chatView.addMessage({
     role: 'system',
     content: bridge
-      ? '✅ Connected to Even G2. Tap for phone mic or long-press the G2 touchbar for glasses mic.'
+      ? '✅ Even app bridge ready. Tap for phone mic or long-press the G2 touchbar for glasses mic.'
       : '⚠️ Running in browser mode (Even Hub bridge not available).',
     timestamp: new Date(),
   });
