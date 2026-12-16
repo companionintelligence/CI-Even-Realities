@@ -4,7 +4,12 @@ import { fileURLToPath } from 'node:url';
 export const PORTAL_ORIGIN = 'https://hub.ci.computer';
 
 export function checkNetworkAllowlist(manifest, requireBridge = false) {
-  const network = manifest.permissions?.find((permission) => permission.name === 'network');
+  const permissions = Array.isArray(manifest.permissions) ? manifest.permissions : [];
+  const networkPermissions = permissions.filter((permission) => permission?.name === 'network');
+  if (networkPermissions.length !== 1) {
+    return [`Expected exactly one network permission; found ${networkPermissions.length}.`];
+  }
+  const network = networkPermissions[0];
   const whitelist = network?.whitelist;
   const errors = [];
   if (!Array.isArray(whitelist) || whitelist.length === 0) {

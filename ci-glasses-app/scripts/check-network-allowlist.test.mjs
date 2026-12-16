@@ -22,3 +22,9 @@ test('refuses a Portal-only release package and a missing Portal origin', () => 
   assert.match(checkNetworkAllowlist(manifest([PORTAL_ORIGIN]), true).join(' '), /Agent Hub/);
   assert.match(checkNetworkAllowlist(manifest(['https://bridge.example.test']), true).join(' '), /CI-Portal/);
 });
+
+test('rejects duplicate network permissions instead of ignoring a later destination', () => {
+  const duplicate = manifest([PORTAL_ORIGIN, 'https://bridge.example.test']);
+  duplicate.permissions.push({ name: 'network', whitelist: ['*'] });
+  assert.match(checkNetworkAllowlist(duplicate, true).join(' '), /exactly one network permission/);
+});

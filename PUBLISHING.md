@@ -311,16 +311,15 @@ agent-hub). See `ci-glasses-app/src/config/HubPresets.ts`.
 ## Build & pack
 
 ```bash
-# Full clean build
+# From ci-glasses-app, after the live Bridge HTTPS origin is in app.json:
 rm -rf dist ci-companion.ehpk
-npm install
-npm run build
-
-# Produce the .ehpk bundle
-npx evenhub pack app.json dist --output ci-companion.ehpk
+npm ci
+npm run pack:ehpk
 ```
 
-The `pack:ehpk` script wraps these two steps.
+`pack:ehpk` checks the exact Portal and Bridge network origins before building
+or invoking the packer. It stops without an EHPK while the Bridge origin is
+missing. Do not invoke `evenhub pack` directly for a release package.
 
 `evenhub pack` writes a custom binary format (magic header `EHPK`). It is not a zip — don't try to unzip it. A clean build today packs to ~165 KB (0.5.2: 47 KB gzip JS, 8 KB gzip CSS, ~72 KB of self-hosted Manrope `.woff2` files, icons).
 

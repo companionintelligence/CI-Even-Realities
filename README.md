@@ -220,10 +220,11 @@ origin before beta packaging. `localhost` on the phone is the phone itself.
 ### 5 — Build for production / Even Hub upload
 
 ```bash
-npm run pack:ehpk   # builds a diagnostic EHPK; release gate needs a bridge origin
+npm run pack:ehpk   # requires the verified Bridge HTTPS origin in app.json
 ```
 
-Keep this package local until the release allowlist and phone/G2 beta gates pass.
+This command stops without a package until the Bridge origin is declared.
+Keep the verified package local until the phone/G2 beta gates pass.
 The locked packer (0.1.13) has no upload command; Even Hub CLI 0.3.1 supports
 private upload and beta assignment, while public review remains in the portal.
 [`PUBLISHING.md`](PUBLISHING.md) is the runbook.

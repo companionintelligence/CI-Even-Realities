@@ -49,14 +49,15 @@ flowchart TD
 
 | Workflow file | Jobs | What it checks / does | Needs |
 |---|---|---|---|
-| `ci.yml` | `workflows`, `ci` (ci-glasses-app), `agent-hub`, `er-connect` | `workflows` runs [`.github/tests/release_workflows_test.rb`](../.github/tests/release_workflows_test.rb), the tests of the release and deploy workflows. `ci` runs typecheck, lint, tests and `npm run pack:ehpk`, and uploads `ci-companion.ehpk` as the `ci-companion-ehpk` artifact (kept 7 days). `agent-hub` runs typecheck and tests. `er-connect` runs typecheck and `npm run build`, which ends with the checks on the built site | `ci` and `er-connect` need `NODE_AUTH_TOKEN` (the workflow's own `secrets.GITHUB_TOKEN`) to install the private `@companionintelligence/*` packages from `npm.pkg.github.com`. `er-connect` also reads the optional repository variable `GA_MEASUREMENT_ID`. `workflows` and `agent-hub` need nothing extra. |
+| `ci.yml` | `workflows`, `ci` (ci-glasses-app), `agent-hub`, `er-connect` | `workflows` runs [`.github/tests/release_workflows_test.rb`](../.github/tests/release_workflows_test.rb). `ci` runs typecheck, lint, tests, network syntax validation, and build. It packs and uploads `ci-companion.ehpk` only after a second exact HTTPS Bridge origin is declared; until then the package step is skipped with a notice. `agent-hub` runs typecheck and tests. `er-connect` runs typecheck and `npm run build` with built-site checks. | `ci` and `er-connect` need `NODE_AUTH_TOKEN` (the workflow's own `secrets.GITHUB_TOKEN`) to install the private `@companionintelligence/*` packages from `npm.pkg.github.com`. `er-connect` also reads the optional repository variable `GA_MEASUREMENT_ID`. `workflows` and `agent-hub` need nothing extra. |
 | `release-ehpk.yml` | `pack`, `draft-release` | Typecheck, lint, canon lint, tests, then packs and uploads the same artifact. By default that is all (a dry run). With `attach_to_draft_release=true`, which works only from `main` or the tag `v<version>`, `draft-release` also attaches the file to a **draft** release `v<version in app.json>`, creating it (as a pre-release) if there is none. A different `.ehpk` already on the draft is replaced only with `replace_asset=true`, and the old digest and target are written to the run summary and the draft notes. It refuses a version that is already published, or an existing tag that is not the built commit. It never publishes and never uploads to Even Hub (see [`PUBLISHING.md`](../PUBLISHING.md)) | No repository secrets to add: only the workflow's own `secrets.GITHUB_TOKEN` (`packages: read` for the install, `contents: write` in `draft-release` alone). |
 | `style-canon-lint.yml` | `style-canon-lint` | Runs `ci-lint-canon` (from `@companionintelligence/config`) against `ci-glasses-app` to check the CI-Common design-token canon is followed | Same `NODE_AUTH_TOKEN` requirement as `ci.yml`, for the same reason. |
 | `deploy-er-connect.yml` | `build`, `deploy` | `build` runs `npm ci` + `npm run build` (er-connect is a real Vite + React app) and `wrangler deploy --dry-run` on the result. By default that is all (a dry run). With `dry_run=false`, `deploy` publishes that build via plain `wrangler deploy` — it's a Cloudflare Worker with static assets (config in `er-connect/wrangler.jsonc`), not a classic Pages project; `wrangler pages deploy` doesn't work against it | `NODE_AUTH_TOKEN` (the workflow's own `secrets.GITHUB_TOKEN`, same as `ci.yml`) to install `@companionintelligence/ui`/`tokens` from `npm.pkg.github.com`. `deploy` alone runs in the `er-connect-production` environment and needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as that environment's secrets — **not yet set up** as of this writing, so this workflow can't redeploy yet even though the site itself is already live at `er.ci.computer` (deployed locally). Create the environment, restricted to `main`, before the first deploy: [`er-connect/README.md`](../er-connect/README.md#or-via-github-actions). |
 
-This repository is public: any signed-in GitHub user can download the
-`ci-companion-ehpk` artifact of a `ci.yml` or `release-ehpk.yml` run, dry runs
-included. Only the release stays a draft.
+This repository is public: any signed-in GitHub user can download a
+`ci-companion-ehpk` artifact after one is produced. `ci.yml` skips that
+artifact until the exact Bridge origin is declared. `release-ehpk.yml` fails
+before packing without it. Only a resulting GitHub release stays a draft.
 
 ## Commands (macOS)
 
@@ -70,7 +71,8 @@ gh auth login
 Then, from anywhere (no need to `cd` into the repo first):
 
 ```bash
-# Check ci-glasses-app (and pack the .ehpk), agent-hub, er-connect and the release workflows
+# Check ci-glasses-app, agent-hub, er-connect and release workflows;
+# pack the .ehpk only after the Bridge origin is declared
 gh workflow run ci.yml --repo companionintelligence/CI-Even-Realities --ref main
 
 # Run the design-token canon lint
@@ -94,7 +96,7 @@ gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities 
 gh workflow run release-ehpk.yml --repo companionintelligence/CI-Even-Realities --ref main \
   -f attach_to_draft_release=true -f replace_asset=true
 
-# Fetch the .ehpk from a finished run (ci.yml or release-ehpk.yml)
+# Fetch the .ehpk only from a run whose package step produced an artifact
 gh run download <run-id> --repo companionintelligence/CI-Even-Realities --name ci-companion-ehpk
 ```
 
