@@ -303,8 +303,7 @@ body.ready #splash { animation: splash-out 380ms forwards; }
 .home-hero__bridge,
 .home-section-head,
 .home-moment__number,
-.home-moment__state,
-.home-moment__detail {
+.home-moment__state {
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: .08em;
@@ -375,7 +374,6 @@ body.ready #splash { animation: splash-out 380ms forwards; }
 .home-moment__state { color: var(--color-text-muted); text-align: right; font-size: 9px; }
 .home-moment__title { font-size: 17px; line-height: 1.2; font-weight: 600; margin: 22px 0 7px; }
 .home-moment__description { color: var(--color-text-soft); font-size: 11px; line-height: 1.45; }
-.home-moment__detail { color: var(--color-accent-dim); margin-top: 9px; font-size: 9px; }
 @media (max-width: 390px) {
   .home-moments { grid-template-columns: 1fr; }
   .home-moment { min-height: 140px; }

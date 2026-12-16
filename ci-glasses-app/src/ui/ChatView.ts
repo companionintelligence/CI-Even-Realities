@@ -17,20 +17,12 @@ type OnMicStartCallback = () => void;
 type OnMicStopCallback = () => void;
 type OnQuickActionCallback = (prompt: string) => void;
 
-/**
- * Quick-action chips shown on the empty Chat tab. Tapping a chip fills in
- * a starter prompt — handy for users figuring out what kinds of questions
- * the assistant handles well. Kept short so they fit a phone screen.
- */
+/** Starter questions that need only the configured AI service, not live tools. */
 const QUICK_ACTIONS: ReadonlyArray<{ label: string; prompt: string }> = [
-  { label: 'What time is it?', prompt: 'What time is it right now?' },
-  { label: 'Quick weather', prompt: 'Give me a 1-sentence weather summary.' },
-  { label: 'Read me my next event', prompt: 'What is my next calendar event?' },
-  { label: 'Set a 5-min timer', prompt: 'Start a 5 minute timer.' },
-  { label: 'Define a word', prompt: 'Define the word "ephemeral" in one line.' },
-  // Ecosystem chips — most useful with the Memory / Hermes / OpenClaw presets.
-  { label: 'What do you know about…', prompt: 'What do you know about ' },
-  { label: 'Recall my recent notes', prompt: 'Recall my most recent notes and summarize them.' },
+  { label: 'Pack for a day trip', prompt: 'Make a short five-item checklist for a day trip.' },
+  { label: 'Help me decide', prompt: 'Help me decide between two options. Ask me what they are and what matters most.' },
+  { label: 'Explain a term', prompt: 'Explain the word "ephemeral" in one simple sentence.' },
+  { label: 'Draft a message', prompt: 'Help me draft a brief message. Ask who it is for and what I want to say.' },
 ];
 
 export class ChatView {
@@ -258,7 +250,7 @@ export class ChatView {
     const sub = document.createElement('div');
     sub.className = 'empty-state__sub';
     sub.textContent =
-      'Tap the mic below or long-press the G2 touchbar to ask anything. Answers stream onto the glasses HUD.';
+      'Tap the phone mic or long-press the G2 touchbar. A connected AI service answers on your glasses when paired.';
     wrap.appendChild(sub);
 
     const chips = document.createElement('div');

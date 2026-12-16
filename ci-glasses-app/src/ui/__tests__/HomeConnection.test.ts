@@ -24,15 +24,15 @@ describe('home connection evidence', () => {
       home.updateCapabilities(fromConnectionResult(result));
     });
 
-    expect(homeContainer.textContent).toContain('ROUTE UNVERIFIED');
+    expect(homeContainer.textContent).toContain('CHECK CONNECTION');
     const testButton = [...settingsContainer.querySelectorAll('button')]
       .find((button) => button.textContent === 'Test Connection');
     expect(testButton).toBeDefined();
     testButton?.click();
 
     await vi.waitFor(() => expect(adapter.testConnection).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(homeContainer.textContent).toContain('ENDPOINT RESPONDED'));
-    expect(homeContainer.textContent).not.toContain('HUB ROUTE VERIFIED');
+    await vi.waitFor(() => expect(homeContainer.textContent).toContain('SERVICE RESPONDED'));
+    expect(homeContainer.textContent).not.toContain('Ready to ask');
   });
 
   it('invalidates a verified route when the target or account changes', async () => {
@@ -68,15 +68,14 @@ describe('home connection evidence', () => {
       const button = [...settingsContainer.querySelectorAll('button')]
         .find((candidate) => candidate.textContent === 'Test Connection');
       button?.click();
-      await vi.waitFor(() => expect(homeContainer.textContent).toContain('HUB ROUTE VERIFIED'));
+      await vi.waitFor(() => expect(homeContainer.textContent).toContain('SERVICE RESPONDED'));
     };
 
     await testConnection();
     const hermes = [...settingsContainer.querySelectorAll<HTMLButtonElement>('.kind-card')]
       .find((candidate) => candidate.textContent?.includes('Hermes'));
     hermes?.click();
-    await vi.waitFor(() => expect(homeContainer.textContent).toContain('ROUTE UNVERIFIED'));
-    expect(homeContainer.textContent).toContain('MEMORY ROUTE UNVERIFIED');
+    await vi.waitFor(() => expect(homeContainer.textContent).toContain('CHECK CONNECTION'));
 
     await testConnection();
     const issuer = [...settingsContainer.querySelectorAll<HTMLInputElement>('input')]
@@ -86,13 +85,13 @@ describe('home connection evidence', () => {
       issuer.value = 'https://another.example/api/auth';
       issuer.dispatchEvent(new Event('change'));
     }
-    expect(homeContainer.textContent).toContain('ROUTE UNVERIFIED');
+    expect(homeContainer.textContent).toContain('CHECK CONNECTION');
 
     await testConnection();
     const signOut = [...settingsContainer.querySelectorAll('button')]
       .find((candidate) => candidate.textContent === 'Sign out');
     signOut?.click();
     await vi.waitFor(() => expect(auth.signOut).toHaveBeenCalledOnce());
-    expect(homeContainer.textContent).toContain('ROUTE UNVERIFIED');
+    expect(homeContainer.textContent).toContain('CHECK CONNECTION');
   });
 });
