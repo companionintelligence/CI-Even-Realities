@@ -10,6 +10,7 @@ import { companionMenuAction } from '../src/glasses/CompanionMenu.ts';
 const get = (id: string) => document.getElementById(id)!;
 const note = get('note') as HTMLTextAreaElement;
 const show = get('show') as HTMLButtonElement;
+const clear = get('clear') as HTMLButtonElement;
 const status = get('status');
 const art = document.querySelector<HTMLElement>('.glasses-preview__orbit')!;
 art.style.backgroundImage = `url("${orbit}")`;
@@ -41,42 +42,67 @@ check.onclick = async () => {
 async function start() {
   const bridge = await waitForEvenAppBridge();
   const display = new GlassesRenderer(bridge);
-  if (!await display.init({ ready: true })) throw new Error('Display unavailable');
-  status.textContent = 'Type a note here. It stays on your phone and glasses.';
-  note.oninput = () => { show.disabled = !note.value.trim(); };
-  show.onclick = async () => {
-    const text = note.value.trim();
-    if (!text) return;
+  let busy = true;
+  let canPage = false;
+  function updateControls() {
+    note.readOnly = busy;
+    show.disabled = busy || !note.value.trim();
+    clear.disabled = busy;
+  }
+  async function write(action: () => Promise<void>, failed: string) {
+    if (busy) return;
+    busy = true;
+    updateControls();
     try {
-      await display.displayText(text, 'Note');
-      get('clear').hidden = false;
-      art.hidden = true;
-      get('hint').textContent = text.slice(0, 80);
-      status.textContent = display.pageCount > 1 ? 'Swipe to read the next page.' : 'Sent to the display.';
+      await action();
     } catch {
-      status.textContent = 'Could not send the note. Check your glasses.';
+      status.textContent = failed;
+    } finally {
+      busy = false;
+      updateControls();
     }
-  };
-  get('clear').onclick = async () => {
-    try {
-      await display.resetSession();
-      note.value = '';
-      show.disabled = true;
-      get('clear').hidden = true;
-      get('hint').textContent = 'Session changed';
-      status.textContent = 'Note cleared.';
-    } catch {
-      status.textContent = 'Could not clear the display. Check the glasses.';
-    }
-  };
+  }
   bridge.onEvenHubEvent(async event => {
     const item = companionMenuAction(event);
     const input = glassesInputAction(event);
     if (item || glassesMicAction(event) === 'start') {
       status.textContent = item ? `Menu selection · ${item}` : 'Hold detected. The microphone is off.';
-    } else if (input === 'doubleClick') await bridge.shutDownPageContainer(1);
-    else if (input === 'scrollUp') await display.prevPage();
-    else if (input === 'scrollDown' || input === 'click') await display.nextPage();
+    } else if (input === 'doubleClick') {
+      await bridge.shutDownPageContainer(1).catch(() => { status.textContent = 'Could not close the display.'; });
+    } else if (canPage && input) {
+      await write(() => input === 'scrollUp' ? display.prevPage() : display.nextPage(), 'Could not turn the page.');
+    }
   });
+  if (!await display.init({ ready: true, preview: true })) throw new Error('Display unavailable');
+  art.hidden = !display.readyImageShown;
+  status.textContent = art.hidden ? 'Text only. Type a note to try the display.' : 'Your note stays on your phone and glasses.';
+  busy = false;
+  note.oninput = updateControls;
+  updateControls();
+  show.onclick = async () => {
+    const text = note.value.trim();
+    if (!text) return;
+    await write(async () => {
+      canPage = false;
+      clear.hidden = false;
+      art.hidden = true;
+      get('hint').textContent = '';
+      await display.displayText(text, 'Note');
+      canPage = display.pageCount > 1;
+      get('hint').textContent = text.slice(0, 80);
+      status.textContent = canPage ? 'Swipe to read the next page.' : 'Even accepted the note.';
+    }, 'Could not confirm delivery. Check the glasses or clear the note.');
+  };
+  clear.onclick = async () => {
+    await write(async () => {
+      canPage = false;
+      note.value = '';
+      get('hint').textContent = '';
+      await display.resetSession();
+      clear.hidden = true;
+      get('hint').textContent = 'Session changed';
+      status.textContent = 'Note cleared.';
+    }, 'Note removed from the phone. Tap Clear again to retry the glasses.');
+  };
 }
 void start().catch(() => { status.textContent = 'Open in Even with the glasses connected.'; });

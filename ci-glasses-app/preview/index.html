@@ -25,15 +25,15 @@
       <h1>Try the new display</h1>
       <p>This preview tests the layout and touchbar. Voice and sign-in are off.</p>
       <div class="glasses-preview">
-        <div class="glasses-preview__orbit" aria-hidden="true"></div>
-        <span id="hint" style="overflow-wrap:anywhere;white-space:pre-wrap;overflow:auto">Hold to ask</span>
+        <div class="glasses-preview__orbit" aria-hidden="true" hidden></div>
+        <span id="hint" style="overflow-wrap:anywhere;white-space:pre-wrap;overflow:auto">Send a note</span>
       </div>
       <label for="note">Note for your glasses</label>
       <textarea id="note" rows="3" maxlength="700" placeholder="Meet at the west entrance at 3"></textarea>
       <button id="show" class="btn btn--primary" disabled>Show on G2</button>
       <button id="clear" class="btn btn--secondary" hidden>Clear note</button>
       <p id="status" role="status">Connecting to Even…</p>
-      <details open>
+      <details>
         <summary>Staging connection</summary>
         <output id="origin"></output>
         <button id="check" class="btn btn--secondary">Check Portal access</button>
