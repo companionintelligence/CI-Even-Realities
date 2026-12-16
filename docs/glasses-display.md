@@ -241,6 +241,19 @@ previews above composite that framebuffer over black for legibility; their text
 and layout are otherwise unchanged. This simulator view does not establish
 which permanent system items a specific G2 firmware will show.
 
+### Glyph-inspired native text hierarchy
+
+The [Glyph visual study](prototypes/g2-glyph/README.md) suggested keeping the
+brand and context quieter than the answer. The main app still owns its
+Even SDK event handler and uses native text containers; it now sets text
+brightness to 3 for the brand, 2 for the context, and the default 4 for the
+answer. It retains the lightweight streamed text updates and the existing
+microphone, menu, paging, and approval routing intact. Simulator 0.9.5
+accepted the changed containers and rendered this ready card; on-glasses
+contrast remains a beta QA check.
+
+![Native ready card with Glyph-inspired text hierarchy in simulator 0.9.5](ui/g2-ready-tone-simulator-095.png)
+
 ---
 
 ## SDK display APIs

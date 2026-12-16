@@ -66,6 +66,7 @@ function pageText(content: string, context: string): TextContainerProperty[] {
       width: CARD_WIDTH_PX,
       height: 30,
       isEventCapture: 0,
+      textColor: 3,
       content: HEADER_TEXT,
     }),
     new TextContainerProperty({
@@ -76,6 +77,7 @@ function pageText(content: string, context: string): TextContainerProperty[] {
       width: CARD_WIDTH_PX,
       height: 30,
       isEventCapture: 0,
+      textColor: 2,
       content: context,
     }),
     new TextContainerProperty({
