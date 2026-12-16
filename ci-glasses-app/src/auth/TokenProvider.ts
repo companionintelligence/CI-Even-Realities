@@ -9,8 +9,11 @@
  */
 
 import type { AuthStore } from './AuthStore.ts';
+import type { AuthMode } from '../config/Settings.ts';
 
 export interface TokenProvider {
+  /** OIDC providers must never resolve a token for a plain HTTP destination. */
+  kind?: 'oidc' | 'static';
   /** The bearer to send, or undefined to send no Authorization header. */
   getBearer(): Promise<string | undefined>;
   /**
@@ -22,6 +25,7 @@ export interface TokenProvider {
 
 /** Static API-key provider (legacy "paste your key" mode). */
 export class StaticKeyProvider implements TokenProvider {
+  readonly kind = 'static' as const;
   constructor(private getKey: () => string) {}
   async getBearer(): Promise<string | undefined> {
     const key = this.getKey();
@@ -31,6 +35,7 @@ export class StaticKeyProvider implements TokenProvider {
 
 /** OIDC provider backed by the {@link AuthStore} (auto-refreshing). */
 export class OidcTokenProvider implements TokenProvider {
+  readonly kind = 'oidc' as const;
   constructor(private store: AuthStore) {}
   async getBearer(): Promise<string | undefined> {
     return this.store.getValidAccessToken();
@@ -41,21 +46,49 @@ export class OidcTokenProvider implements TokenProvider {
   }
 }
 
+/** Reject an insecure target before asking a provider for a Portal token. */
+export function assertPortalTransport(url: string, authMode: AuthMode, provider?: TokenProvider): void {
+  if (authMode !== 'oidc' && provider?.kind !== 'oidc') return;
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    throw new Error('Companion sign-in requires a valid HTTPS Backend URL. Use API key mode for local HTTP development.');
+  }
+  if (target.protocol !== 'https:' || target.username || target.password) {
+    throw new Error('Companion sign-in requires an HTTPS Backend URL. Use API key mode for local HTTP development.');
+  }
+}
+
+export function bearerHeaders(bearer: string | undefined): Record<string, string> {
+  return bearer ? { Authorization: `Bearer ${bearer}` } : {};
+}
+
 /**
- * Perform an authorized request. `doFetch` receives the resolved bearer (or
- * undefined) and must build + send the request; on a 401 the provider is asked
- * to refresh and, if it can, `doFetch` is retried exactly once.
+ * Fetch one authenticated URL, refreshing once on 401. This function owns the
+ * checked destination and never follows a redirect with the bearer.
  */
 export async function authedFetch(
   provider: TokenProvider | undefined,
   fallbackKey: string | undefined,
-  doFetch: (bearer: string | undefined) => Promise<Response>
+  url: string,
+  authMode: AuthMode,
+  buildInit: (bearer: string | undefined) => RequestInit
 ): Promise<Response> {
-  let bearer = provider ? await provider.getBearer() : (fallbackKey || undefined);
-  const res = await doFetch(bearer);
+  assertPortalTransport(url, authMode, provider);
+  if ((authMode === 'oidc' && provider?.kind === 'static') ||
+      (authMode === 'apiKey' && provider?.kind === 'oidc')) {
+    throw new Error('Backend authentication changed. Reconnect before sending a request.');
+  }
+  let bearer = provider ? await provider.getBearer() : (authMode === 'oidc' ? undefined : (fallbackKey || undefined));
+  const request = (value: string | undefined) => {
+    const init = buildInit(value);
+    return fetch(url, { ...init, redirect: init.redirect === 'manual' ? 'manual' : 'error' });
+  };
+  const res = await request(bearer);
   if (res.status !== 401 || !provider?.onUnauthorized) return res;
   const refreshed = await provider.onUnauthorized();
   if (!refreshed) return res;
   bearer = await provider.getBearer();
-  return doFetch(bearer);
+  return request(bearer);
 }

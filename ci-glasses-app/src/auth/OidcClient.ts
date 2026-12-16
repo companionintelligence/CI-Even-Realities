@@ -62,6 +62,18 @@ interface PendingAuth {
 
 const PENDING_KEY = 'ci-oidc-pending';
 
+function requireHttpsEndpoint(url: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('Companion sign-in requires a valid HTTPS OIDC endpoint.');
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    throw new Error('Companion sign-in requires an HTTPS OIDC endpoint.');
+  }
+}
+
 export class OidcClient {
   private endpoints?: OidcEndpoints;
 
@@ -90,28 +102,35 @@ export class OidcClient {
   async discover(): Promise<OidcEndpoints> {
     if (this.endpoints) return this.endpoints;
     const base = this.config.issuer.replace(/\/+$/, '');
+    requireHttpsEndpoint(base);
     const url = `${base}/.well-known/openid-configuration`;
+    let doc: Partial<OidcEndpoints> | undefined;
     try {
       const res = await this.fetchImpl(url, {
         headers: { Accept: 'application/json' },
+        redirect: 'error',
       });
       if (res.ok) {
-        const doc = (await res.json()) as Partial<OidcEndpoints>;
-        if (doc.authorization_endpoint && doc.token_endpoint) {
-          this.endpoints = {
-            issuer: doc.issuer ?? base,
-            authorization_endpoint: doc.authorization_endpoint,
-            token_endpoint: doc.token_endpoint,
-            userinfo_endpoint: doc.userinfo_endpoint,
-            jwks_uri: doc.jwks_uri,
-            end_session_endpoint: doc.end_session_endpoint,
-            revocation_endpoint: doc.revocation_endpoint,
-          };
-          return this.endpoints;
-        }
+        doc = (await res.json()) as Partial<OidcEndpoints>;
       }
     } catch {
       // fall through to conventional layout
+    }
+    if (doc?.authorization_endpoint && doc.token_endpoint) {
+      const endpoints: OidcEndpoints = {
+        issuer: doc.issuer ?? base,
+        authorization_endpoint: doc.authorization_endpoint,
+        token_endpoint: doc.token_endpoint,
+        userinfo_endpoint: doc.userinfo_endpoint,
+        jwks_uri: doc.jwks_uri,
+        end_session_endpoint: doc.end_session_endpoint,
+        revocation_endpoint: doc.revocation_endpoint,
+      };
+      for (const endpoint of Object.values(endpoints)) {
+        if (endpoint) requireHttpsEndpoint(endpoint);
+      }
+      this.endpoints = endpoints;
+      return endpoints;
     }
     this.endpoints = {
       issuer: base,
@@ -129,6 +148,7 @@ export class OidcClient {
    */
   async createAuthorizeUrl(): Promise<string> {
     const endpoints = await this.discover();
+    requireHttpsEndpoint(endpoints.authorization_endpoint);
     const { verifier, challenge } = await createPkcePair();
     const state = randomUrlToken(16);
     const redirectUri = this.defaultRedirectUri();
@@ -236,6 +256,7 @@ export class OidcClient {
     endpoint: string,
     body: URLSearchParams
   ): Promise<TokenSet> {
+    requireHttpsEndpoint(endpoint);
     const res = await this.fetchImpl(endpoint, {
       method: 'POST',
       headers: {
@@ -243,6 +264,7 @@ export class OidcClient {
         Accept: 'application/json',
       },
       body: body.toString(),
+      redirect: 'error',
     });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
@@ -270,11 +292,13 @@ export class OidcClient {
 
   /** Fetch OIDC userinfo with the given access token. */
   async fetchUserInfo(accessToken: string): Promise<Record<string, unknown> | null> {
-    const endpoints = await this.discover();
-    if (!endpoints.userinfo_endpoint) return null;
     try {
+      const endpoints = await this.discover();
+      if (!endpoints.userinfo_endpoint) return null;
+      requireHttpsEndpoint(endpoints.userinfo_endpoint);
       const res = await this.fetchImpl(endpoints.userinfo_endpoint, {
         headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+        redirect: 'error',
       });
       if (!res.ok) return null;
       return (await res.json()) as Record<string, unknown>;
@@ -285,13 +309,15 @@ export class OidcClient {
 
   /** Best-effort token revocation; ignores provider errors. */
   async revoke(token: string): Promise<void> {
-    const endpoints = await this.discover();
-    if (!endpoints.revocation_endpoint) return;
     try {
+      const endpoints = await this.discover();
+      if (!endpoints.revocation_endpoint) return;
+      requireHttpsEndpoint(endpoints.revocation_endpoint);
       await this.fetchImpl(endpoints.revocation_endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ token, client_id: this.config.clientId }).toString(),
+        redirect: 'error',
       });
     } catch {
       // ignore

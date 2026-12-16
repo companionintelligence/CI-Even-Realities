@@ -1,81 +1,100 @@
-import { describe, it, expect, vi } from 'vitest';
-import {
-  authedFetch,
-  StaticKeyProvider,
-  type TokenProvider,
-} from '../TokenProvider.ts';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { authedFetch, StaticKeyProvider, type TokenProvider } from '../TokenProvider.ts';
+
+const secureUrl = 'https://bridge.example.test/v1/capabilities';
+const initFor = (bearer: string | undefined): RequestInit => ({
+  headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+});
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('authedFetch', () => {
-  it('sends the provider bearer', async () => {
-    const provider: TokenProvider = { getBearer: async () => 'tok-1' };
-    const doFetch = vi.fn(async (b?: string) => {
-      expect(b).toBe('tok-1');
-      return new Response('ok', { status: 200 });
-    });
-    const res = await authedFetch(provider, 'fallback', doFetch);
+  it('sends the provider bearer only to the checked HTTPS URL', async () => {
+    const provider: TokenProvider = { kind: 'oidc', getBearer: async () => 'tok-1' };
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await authedFetch(provider, 'fallback', secureUrl, 'oidc', initFor);
     expect(res.status).toBe(200);
-    expect(doFetch).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith(secureUrl, {
+      headers: { Authorization: 'Bearer tok-1' }, redirect: 'error',
+    });
   });
 
-  it('does not fall back to a static key when the selected provider yields none', async () => {
-    const provider: TokenProvider = { getBearer: async () => undefined };
-    let seen: string | undefined;
-    await authedFetch(provider, 'the-key', async (b) => {
-      seen = b;
-      return new Response(null, { status: 200 });
-    });
-    expect(seen).toBeUndefined();
+  it('does not fall back to a saved static key when OIDC yields no token', async () => {
+    const provider: TokenProvider = { kind: 'oidc', getBearer: async () => undefined };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await authedFetch(provider, 'saved-key', secureUrl, 'oidc', initFor);
+    expect(fetchMock.mock.calls[0]?.[1].headers).toEqual({});
   });
 
-  it('uses a static key when no provider is selected', async () => {
-    let seen: string | undefined;
-    await authedFetch(undefined, 'the-key', async (bearer) => {
-      seen = bearer;
-      return new Response(null, { status: 200 });
-    });
-    expect(seen).toBe('the-key');
+  it('allows a static key on local HTTP in API key mode', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await authedFetch(undefined, 'the-key', 'http://localhost:8080/v1/capabilities', 'apiKey', initFor);
+    expect(fetchMock.mock.calls[0]?.[1].headers).toEqual({ Authorization: 'Bearer the-key' });
+  });
+
+  it.each(['oidc', 'apiKey'] as const)('blocks an OIDC provider on HTTP before token retrieval when settings say %s', async (mode) => {
+    const provider: TokenProvider = { kind: 'oidc', getBearer: vi.fn(async () => 'owner-token') };
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(authedFetch(provider, 'saved-key', 'http://ci-hub.local:8787/v1/chat/completions', mode, initFor))
+      .rejects.toThrow(/requires an HTTPS Backend URL/);
+    expect(provider.getBearer).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('blocks OIDC mode on HTTP even if the provider is missing', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(authedFetch(undefined, 'saved-key', 'http://ci-hub.local:8787/v1/chat/completions', 'oidc', initFor))
+      .rejects.toThrow(/requires an HTTPS Backend URL/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a stale provider after changing auth modes without reading its token', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const oidc: TokenProvider = { kind: 'oidc', getBearer: vi.fn(async () => 'owner-token') };
+    await expect(authedFetch(oidc, 'saved-key', secureUrl, 'apiKey', initFor))
+      .rejects.toThrow(/authentication changed/);
+    expect(oidc.getBearer).not.toHaveBeenCalled();
+
+    const staticKey: TokenProvider = { kind: 'static', getBearer: vi.fn(async () => 'saved-key') };
+    await expect(authedFetch(staticKey, 'saved-key', secureUrl, 'oidc', initFor))
+      .rejects.toThrow(/authentication changed/);
+    expect(staticKey.getBearer).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('refreshes once and retries on 401', async () => {
     let bearer = 'stale';
     const provider: TokenProvider = {
-      getBearer: async () => bearer,
-      onUnauthorized: vi.fn(async () => {
-        bearer = 'fresh';
-        return true;
-      }),
+      kind: 'oidc', getBearer: async () => bearer,
+      onUnauthorized: vi.fn(async () => { bearer = 'fresh'; return true; }),
     };
-    const seen: (string | undefined)[] = [];
-    const doFetch = vi.fn(async (b?: string) => {
-      seen.push(b);
-      return new Response(null, { status: b === 'fresh' ? 200 : 401 });
+    const seen: string[] = [];
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const sent = (init.headers as Record<string, string>).Authorization;
+      seen.push(sent);
+      return new Response(null, { status: sent === 'Bearer fresh' ? 200 : 401 });
     });
-    const res = await authedFetch(provider, undefined, doFetch);
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await authedFetch(provider, undefined, secureUrl, 'oidc', initFor);
     expect(res.status).toBe(200);
-    expect(seen).toEqual(['stale', 'fresh']);
+    expect(seen).toEqual(['Bearer stale', 'Bearer fresh']);
     expect(provider.onUnauthorized).toHaveBeenCalledOnce();
   });
 
-  it('does not retry when refresh reports failure', async () => {
-    const provider: TokenProvider = {
-      getBearer: async () => 'stale',
-      onUnauthorized: async () => false,
-    };
-    const doFetch = vi.fn(async () => new Response(null, { status: 401 }));
-    const res = await authedFetch(provider, undefined, doFetch);
-    expect(res.status).toBe(401);
-    expect(doFetch).toHaveBeenCalledOnce();
-  });
-
-  it('does not retry a static-key provider on 401', async () => {
-    const provider = new StaticKeyProvider(() => 'k');
-    const doFetch = vi.fn(async () => new Response(null, { status: 401 }));
-    const res = await authedFetch(provider, undefined, doFetch);
-    expect(res.status).toBe(401);
-    expect(doFetch).toHaveBeenCalledOnce();
-  });
-
-  it('StaticKeyProvider returns undefined for an empty key', async () => {
+  it('does not retry when refresh fails or when using a static provider', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const oidc: TokenProvider = { kind: 'oidc', getBearer: async () => 'stale', onUnauthorized: async () => false };
+    expect((await authedFetch(oidc, undefined, secureUrl, 'oidc', initFor)).status).toBe(401);
+    const staticKey = new StaticKeyProvider(() => 'k');
+    expect((await authedFetch(staticKey, undefined, 'http://localhost:8080/v1/capabilities', 'apiKey', initFor)).status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(await new StaticKeyProvider(() => '').getBearer()).toBeUndefined();
   });
 });

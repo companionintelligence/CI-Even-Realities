@@ -124,7 +124,7 @@ describe('ApiAdapter', () => {
           : new Response(null, { status: 401 });
       });
       const result = await new ApiAdapter({
-        ...BASE_CONFIG, backendKind: 'openai', authMode: 'oidc', oidcClientId: 'ci-even',
+        ...BASE_CONFIG, baseUrl: 'https://bridge.example.test', backendKind: 'openai', authMode: 'oidc', oidcClientId: 'ci-even',
       }, provider).testConnection();
       expect(result.reachable).toBe(true);
       expect(provider.onUnauthorized).toHaveBeenCalledOnce();
@@ -133,7 +133,7 @@ describe('ApiAdapter', () => {
 
     it('requires a Portal session before any Bridge probe despite a saved static key', async () => {
       const result = await new ApiAdapter({
-        ...BASE_CONFIG, backendKind: 'auto', authMode: 'oidc', oidcClientId: 'ci-even',
+        ...BASE_CONFIG, baseUrl: 'https://bridge.example.test', backendKind: 'auto', authMode: 'oidc', oidcClientId: 'ci-even',
       }).testConnection();
       expect(result).toMatchObject({ reachable: false, error: expect.stringContaining('Sign in') });
       expect(fetchMock).not.toHaveBeenCalled();
@@ -145,13 +145,56 @@ describe('ApiAdapter', () => {
         : capabilities({ auth: 'static' }));
       const provider: TokenProvider = { getBearer: async () => 'owner-token' };
       const result = await new ApiAdapter({
-        ...BASE_CONFIG, backendKind: 'auto', authMode: 'oidc', oidcClientId: 'ci-even',
+        ...BASE_CONFIG, baseUrl: 'https://bridge.example.test', backendKind: 'auto', authMode: 'oidc', oidcClientId: 'ci-even',
       }, provider).testConnection();
       expect(result).toMatchObject({ reachable: false, error: expect.stringContaining('Portal sign-in') });
       expect(fetchMock).toHaveBeenCalledTimes(2);
       for (const [, init] of fetchMock.mock.calls) {
         expect((init as RequestInit | undefined)?.headers).toEqual({ Authorization: 'Bearer owner-token' });
       }
+    });
+
+    it('blocks a saved HTTP preset before reading a Portal token and rechecks changed URLs', async () => {
+      const provider: TokenProvider = { kind: 'oidc', getBearer: vi.fn(async () => 'owner-token') };
+      const adapter = new ApiAdapter({
+        ...BASE_CONFIG, baseUrl: 'http://ci-hub.local:8787', backendKind: 'auto',
+        authMode: 'oidc', oidcClientId: 'ci-even',
+      }, provider);
+      expect(await adapter.testConnection()).toMatchObject({
+        reachable: false, error: expect.stringContaining('HTTPS Backend URL'),
+      });
+      expect(provider.getBearer).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      fetchMock.mockImplementation(async (url: string) =>
+        url.endsWith('/healthz') ? health() : capabilities());
+      adapter.updateConfig({
+        ...BASE_CONFIG, baseUrl: 'https://bridge.example.test', backendKind: 'auto',
+        authMode: 'oidc', oidcClientId: 'ci-even',
+      });
+      expect((await adapter.testConnection()).reachable).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      adapter.updateConfig({
+        ...BASE_CONFIG, baseUrl: 'http://ci-hub.local:8787', backendKind: 'auto',
+        authMode: 'oidc', oidcClientId: 'ci-even',
+      });
+      expect((await adapter.testConnection()).reachable).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(provider.getBearer).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not read or send a Portal token for chat, responses, approval, or cancel on HTTP', async () => {
+      const provider: TokenProvider = { kind: 'oidc', getBearer: vi.fn(async () => 'owner-token') };
+      const config = { ...BASE_CONFIG, backendKind: 'auto' as const, authMode: 'oidc' as const };
+      const adapter = new ApiAdapter(config, provider);
+      await expect(collect(adapter.sendMessage('hello'))).rejects.toThrow(/HTTPS Backend URL/);
+      await expect(adapter.approvePrompt('session', 'prompt', 'allow')).rejects.toThrow(/HTTPS Backend URL/);
+      await adapter.cancelSession('session');
+      adapter.updateConfig({ ...config, backendKind: 'openai', apiMode: 'responses' });
+      await expect(collect(adapter.sendMessage('hello'))).rejects.toThrow(/HTTPS Backend URL/);
+      expect(provider.getBearer).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('authenticates and refreshes a health check protected by Hub login', async () => {

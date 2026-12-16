@@ -59,6 +59,35 @@ describe('OidcClient', () => {
     expect(eps.token_endpoint).toBe('https://hub.ci.computer/api/auth/oauth2/token');
   });
 
+  it('rejects an HTTP issuer before sending a stored refresh token', async () => {
+    const fetchMock = vi.fn();
+    const client = new OidcClient({ ...CONFIG, issuer: 'http://ci-hub.local/api/auth' },
+      memStorage(), fetchMock as unknown as typeof fetch);
+    await expect(client.refresh('stored-refresh-token')).rejects.toThrow(/HTTPS OIDC endpoint/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an HTTP token endpoint from discovery before sending a refresh token', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse({
+      ...DISCOVERY,
+      token_endpoint: 'http://ci-hub.local/oauth2/token',
+    }));
+    const client = new OidcClient(CONFIG, memStorage(), fetchMock as unknown as typeof fetch);
+    await expect(client.refresh('stored-refresh-token')).rejects.toThrow(/HTTPS OIDC endpoint/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: 'error' });
+  });
+
+  it('never sends an access token to an HTTP userinfo endpoint', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({
+      ...DISCOVERY,
+      userinfo_endpoint: 'http://ci-hub.local/oauth2/userinfo',
+    }));
+    const client = new OidcClient(CONFIG, memStorage(), fetchMock as unknown as typeof fetch);
+    expect(await client.fetchUserInfo('owner-token')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('builds an authorize URL with PKCE + state and persists the pending record', async () => {
     const fetchMock = vi.fn(async () => jsonResponse(DISCOVERY));
     const storage = memStorage();
@@ -139,6 +168,7 @@ describe('OidcClient', () => {
       if (url.includes('/.well-known/')) return jsonResponse(DISCOVERY);
       if (url.includes('/oauth2/token')) {
         expect(String(init?.body)).toContain('grant_type=refresh_token');
+        expect(init?.redirect).toBe('error');
         return jsonResponse({ access_token: 'at-new', expires_in: 3600 });
       }
       throw new Error('unexpected');

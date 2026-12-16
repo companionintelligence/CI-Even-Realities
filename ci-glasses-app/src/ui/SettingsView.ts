@@ -73,7 +73,7 @@ export class SettingsView {
 
     backendSection.appendChild(
       this.makeTextRow('Backend URL', 'baseUrl', cfg.baseUrl, {
-        hint: 'OpenAI-compatible endpoint (typically your agent-hub on the LAN)',
+        hint: 'Companion sign-in requires an HTTPS Bridge URL. Local HTTP development works only with API key mode.',
         placeholder: 'http://localhost:8080',
       })
     );
@@ -247,7 +247,9 @@ export class SettingsView {
         id.email && id.email !== id.name ? ` (${id.email})` : ''
       }`;
     } else {
-      status.textContent = 'Not signed in — using the API key below.';
+      status.textContent = cfg.authMode === 'oidc'
+        ? 'Not signed in — Companion sign-in is required.'
+        : 'Not signed in — using the API key below.';
     }
     section.appendChild(status);
 
@@ -374,7 +376,7 @@ export class SettingsView {
     const hint = document.createElement('div');
     hint.className = 'settings-row__hint';
     hint.textContent =
-      'Fills Backend URL / Kind / Model from the Hub host above. Edit the model after if needed.';
+      'Local HTTP Hub presets require API key mode. Companion sign-in needs your verified HTTPS Bridge Public web URL.';
     row.appendChild(hint);
 
     const grid = document.createElement('div');

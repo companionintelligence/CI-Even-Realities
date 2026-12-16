@@ -6,24 +6,27 @@
  */
 
 import type { STTEngine } from './STTEngine.ts';
-import { authedFetch, type TokenProvider } from '../auth/TokenProvider.ts';
+import type { AuthMode } from '../config/Settings.ts';
+import { authedFetch, bearerHeaders, type TokenProvider } from '../auth/TokenProvider.ts';
 
 export class WhisperSTT implements STTEngine {
   constructor(
     private baseUrl: string,
     private apiKey: string,
     private model = 'whisper-1',
-    private tokenProvider?: TokenProvider
+    private tokenProvider?: TokenProvider,
+    private authMode: AuthMode = 'apiKey'
   ) {}
 
   isAvailable(): boolean {
     return this.baseUrl.length > 0;
   }
 
-  updateConfig(baseUrl: string, apiKey: string, model?: string): void {
+  updateConfig(baseUrl: string, apiKey: string, model?: string, authMode?: AuthMode): void {
     this.baseUrl = baseUrl;
     this.apiKey = apiKey;
     if (model) this.model = model;
+    if (authMode) this.authMode = authMode;
   }
 
   async transcribe(audio: ArrayBuffer, format = 'wav'): Promise<string> {
@@ -36,15 +39,17 @@ export class WhisperSTT implements STTEngine {
     formData.append('model', this.model);
     formData.append('response_format', 'json');
 
+    const url = `${this.baseUrl}/v1/audio/transcriptions`;
     const response = await authedFetch(
       this.tokenProvider,
       this.apiKey,
-      (bearer) =>
-        fetch(`${this.baseUrl}/v1/audio/transcriptions`, {
-          method: 'POST',
-          headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
-          body: formData,
-        })
+      url,
+      this.authMode,
+      (bearer) => ({
+        method: 'POST',
+        headers: bearerHeaders(bearer),
+        body: formData,
+      })
     );
 
     if (!response.ok) {

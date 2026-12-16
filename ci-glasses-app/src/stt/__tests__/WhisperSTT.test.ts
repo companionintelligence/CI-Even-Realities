@@ -158,6 +158,25 @@ describe('WhisperSTT', () => {
   });
 
   describe('updateConfig', () => {
+    it('rechecks HTTPS after speech URL or auth mode changes', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ text: 'ok' }));
+      const provider: TokenProvider = { kind: 'oidc', getBearer: vi.fn(async () => 'owner-token') };
+      const stt = new WhisperSTT('http://ci-hub.local:8787', 'saved-key', 'whisper-1', provider, 'oidc');
+
+      await expect(stt.transcribe(new ArrayBuffer(4))).rejects.toThrow(/HTTPS Backend URL/);
+      expect(provider.getBearer).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      stt.updateConfig('https://bridge.example.test', 'saved-key');
+      expect(await stt.transcribe(new ArrayBuffer(4))).toBe('ok');
+      expect(fetchMock.mock.calls[0]?.[0]).toBe('https://bridge.example.test/v1/audio/transcriptions');
+
+      stt.updateConfig('http://ci-hub.local:8787', 'saved-key', undefined, 'apiKey');
+      await expect(stt.transcribe(new ArrayBuffer(4))).rejects.toThrow(/HTTPS Backend URL/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(provider.getBearer).toHaveBeenCalledOnce();
+    });
+
     it('updates baseUrl and apiKey used on the next transcribe call', async () => {
       fetchMock.mockResolvedValue(jsonResponse({ text: 'ok' }));
       const stt = new WhisperSTT('http://old:8080', 'old-key');

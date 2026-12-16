@@ -8,7 +8,7 @@
 import type { BackendConfig } from '../config/Settings.ts';
 import type { AgentEvent } from './AgentEvent.ts';
 import { parseSSEEvents } from './StreamParser.ts';
-import { authedFetch, type TokenProvider } from '../auth/TokenProvider.ts';
+import { authedFetch, bearerHeaders, type TokenProvider } from '../auth/TokenProvider.ts';
 
 /**
  * A non-2xx answer from `POST /v1/responses`. Carries the HTTP status so
@@ -98,19 +98,21 @@ export class ResponsesApi {
       }
     }
 
+    const url = `${this.config.baseUrl}/v1/responses`;
     return authedFetch(
       this.tokenProvider,
       this.config.apiKey,
-      (bearer) =>
-        fetch(`${this.config.baseUrl}/v1/responses`, {
-          method: 'POST',
-          headers: {
-            ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(body),
-          signal,
-        })
+      url,
+      this.config.authMode,
+      (bearer) => ({
+        method: 'POST',
+        headers: {
+          ...bearerHeaders(bearer),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal,
+      })
     );
   }
 

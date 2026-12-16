@@ -9,7 +9,7 @@ import type { BackendConfig } from '../config/Settings.ts';
 import type { AgentEvent } from './AgentEvent.ts';
 import { ChatCompletions } from './ChatCompletions.ts';
 import { ResponsesApi, ResponsesApiError } from './ResponsesApi.ts';
-import { authedFetch, type TokenProvider } from '../auth/TokenProvider.ts';
+import { assertPortalTransport, authedFetch, bearerHeaders, type TokenProvider } from '../auth/TokenProvider.ts';
 
 /**
  * Backend kinds that must route through the agent-hub (which speaks Chat
@@ -169,22 +169,21 @@ export class ApiAdapter {
     signal?: AbortSignal
   ): Promise<boolean> {
     if (!HUB_ROUTED_KINDS.has(this.config.backendKind)) return false;
+    const url = `${this.config.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/approve`;
     const res = await authedFetch(
       this.tokenProvider,
       this.config.apiKey,
-      (bearer) =>
-        fetch(
-          `${this.config.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/approve`,
-          {
-            method: 'POST',
-            headers: {
-              ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ prompt_id: promptId, option_id: optionId }),
-            signal,
-          }
-        )
+      url,
+      this.config.authMode,
+      (bearer) => ({
+        method: 'POST',
+        headers: {
+          ...bearerHeaders(bearer),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ prompt_id: promptId, option_id: optionId }),
+        signal,
+      })
     );
     return res.ok;
   }
@@ -203,18 +202,17 @@ export class ApiAdapter {
   async cancelSession(sessionId: string, signal?: AbortSignal): Promise<void> {
     if (!HUB_ROUTED_KINDS.has(this.config.backendKind)) return;
     try {
+      const url = `${this.config.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/cancel`;
       await authedFetch(
         this.tokenProvider,
         this.config.apiKey,
-        (bearer) =>
-          fetch(
-            `${this.config.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/cancel`,
-            {
-              method: 'POST',
-              headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
-              signal,
-            }
-          )
+        url,
+        this.config.authMode,
+        (bearer) => ({
+          method: 'POST',
+          headers: bearerHeaders(bearer),
+          signal,
+        })
       );
     } catch {
       // Best-effort — see doc comment above.
@@ -229,6 +227,11 @@ export class ApiAdapter {
     // Agent Hub answers OPTIONS before authentication, so a preflight cannot
     // establish that the owner's route works. Hub-routed modes must complete
     // an authenticated health + capability check and fail closed on any error.
+    try {
+      assertPortalTransport(`${this.config.baseUrl}/healthz`, this.config.authMode, this.tokenProvider);
+    } catch (e) {
+      return failedConnection(e instanceof Error ? e.message : String(e));
+    }
     if (this.config.authMode === 'oidc') {
       try {
         if (!await this.tokenProvider?.getBearer()) {
@@ -302,11 +305,14 @@ export class ApiAdapter {
   private async testExpectedBridgeConnection(): Promise<ConnectionResult> {
     let health: Response;
     try {
+      const url = `${this.config.baseUrl}/healthz`;
       health = await authedFetch(
         this.tokenProvider,
         this.config.authMode === 'oidc' ? undefined : this.config.apiKey,
-        (bearer) => fetch(`${this.config.baseUrl}/healthz`, {
-          headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+        url,
+        this.config.authMode,
+        (bearer) => ({
+          headers: bearerHeaders(bearer),
           redirect: 'manual',
           signal: AbortSignal.timeout(5000),
         })
@@ -334,11 +340,14 @@ export class ApiAdapter {
   private async testAgentHubConnection(): Promise<ConnectionResult> {
     let res: Response;
     try {
+      const url = `${this.config.baseUrl}/v1/capabilities`;
       res = await authedFetch(
         this.tokenProvider,
         this.config.authMode === 'oidc' ? undefined : this.config.apiKey,
-        (bearer) => fetch(`${this.config.baseUrl}/v1/capabilities`, {
-          headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+        url,
+        this.config.authMode,
+        (bearer) => ({
+          headers: bearerHeaders(bearer),
           redirect: 'manual',
           signal: AbortSignal.timeout(5000),
         })

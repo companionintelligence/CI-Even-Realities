@@ -8,7 +8,7 @@
 import type { BackendConfig } from '../config/Settings.ts';
 import type { AgentEvent } from './AgentEvent.ts';
 import { parseSSEEvents } from './StreamParser.ts';
-import { authedFetch, type TokenProvider } from '../auth/TokenProvider.ts';
+import { authedFetch, bearerHeaders, type TokenProvider } from '../auth/TokenProvider.ts';
 
 export interface Message {
   role: 'system' | 'user' | 'assistant';
@@ -86,19 +86,21 @@ export class ChatCompletions {
     };
     if (metadata) body['metadata'] = metadata;
 
+    const url = `${this.config.baseUrl}/v1/chat/completions`;
     const response = await authedFetch(
       this.tokenProvider,
       this.config.apiKey,
-      (bearer) =>
-        fetch(`${this.config.baseUrl}/v1/chat/completions`, {
-          method: 'POST',
-          headers: {
-            ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(body),
-          signal,
-        })
+      url,
+      this.config.authMode,
+      (bearer) => ({
+        method: 'POST',
+        headers: {
+          ...bearerHeaders(bearer),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal,
+      })
     );
 
     if (!response.ok) {
@@ -200,17 +202,16 @@ export class ChatCompletions {
     signal?: AbortSignal
   ): Promise<Response | null> {
     try {
+      const url = `${this.config.baseUrl}/v1/chat/completions/stream?session_id=${encodeURIComponent(sessionId)}&after=${after}`;
       const res = await authedFetch(
         this.tokenProvider,
         this.config.apiKey,
-        (bearer) =>
-          fetch(
-            `${this.config.baseUrl}/v1/chat/completions/stream?session_id=${encodeURIComponent(sessionId)}&after=${after}`,
-            {
-              headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
-              signal,
-            }
-          )
+        url,
+        this.config.authMode,
+        (bearer) => ({
+          headers: bearerHeaders(bearer),
+          signal,
+        })
       );
       return res.ok ? res : null;
     } catch {

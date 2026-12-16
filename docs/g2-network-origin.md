@@ -89,6 +89,14 @@ path. See [CI-Engineering #564](https://github.com/companionintelligence/CI-Engi
    through the package on the phone. Test both microphones, sign-in/refresh,
    chat, lock/unlock, and G2 HUD on a named beta build before store review.
 
+The phone app checks HTTPS before retrieving or sending a Companion sign-in
+token for health, capabilities, chat, speech, and session actions. It refuses
+redirects on credentialed requests. OIDC discovery also rejects insecure
+issuer, token, and userinfo endpoints before an access or refresh token is
+sent. A saved local HTTP Hub preset works only
+with API key mode for development; switching to Companion sign-in requires
+the verified HTTPS Bridge origin.
+
 ## General release path
 
 Dynamic per-Hub addresses cannot fit a single static Even whitelist. A public

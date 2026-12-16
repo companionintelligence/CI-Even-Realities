@@ -389,7 +389,7 @@ async function main(): Promise<void> {
       await capture.ready;
       const audioBuffer = await capture.mic.stopCapture();
       const cfg = settings.get();
-      const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, undefined, tokenProvider);
+      const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, undefined, tokenProvider, cfg.authMode);
       userText = await whisper.transcribe(audioBuffer, 'wav');
     } catch (e) {
       console.error('STT failed:', e);
