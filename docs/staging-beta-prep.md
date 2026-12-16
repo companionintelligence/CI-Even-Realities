@@ -1,12 +1,46 @@
 # G2 CES staging beta
 
-## Installed package
+## Follow-up build 0.5.5
+
+The [Even publisher](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses)
+lists 0.5.5 as the published **Beta** with a single Active tester, the project
+owner. It replaced 0.5.4 in the Beta slot. No public review was requested.
+
+The [0.5.5 source](https://github.com/companionintelligence/CI-Even-Realities/commit/234a8a3b0b7eb631b99fa7c3a1a3cee62782d96b)
+passed 349 app tests and six network tests. Lint reported 15 warnings and
+no errors. Two packages from the same compiled output matched byte for byte.
+The Even CLI and live registry agreed on minimum Even App 2.2.10.
+
+- 184,487 bytes, EHPK, Node 20.19.0, SDK 0.0.16
+- SHA-256 `b6fb05d698983328f1fd8f6940409cffe4d7dea7b3b69746cf195465fb1a1ed5`
+- Ring navigation is unchanged. An identified ring hold or release cannot
+  start or end a temple recording. The app waits for the selected microphone’s
+  first frame before showing “Listening”. It closes the mic on release, drains
+  queued frames for 120 ms, and drops empty or sub-250 ms recordings locally.
+- The app no longer dispatches a second, session-wide cancel alongside a new
+  streaming request. The Hub already supersedes the prior stream on the same
+  session. A stream ending without text now gives a retry hint.
+- The Ollama preset uses the installed alias on this Hub. The local model is
+  instructed to keep answers short and explain its lack of personal Memory.
+
+## First installed package
 
 [CI Companion 0.5.4](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses)
 was uploaded privately on 16 December 2026. The owner updated from 0.5.3 in
 Even App’s Developer hub and launched the full app. The Home screen reported
 “Even app ready”. Settings showed the paired Bridge, confirmed staging
-discovery and opened the Portal sign-in page.
+discovery and opened the Portal sign-in page. The staging owner signed in.
+Test Connection verified local chat and speech and showed Memory unavailable.
+A day-trip shortcut produced a checklist. The publisher later promoted this
+build to Beta with only the verified owner Active.
+
+During the installed 0.5.4 test, the phone displayed a transcription failure
+after a ring press. No matching request reached the speech service. Five later
+voice requests returned HTTP 200 from speech. The model completed four replies.
+The fifth ended in a cancellation and the phone showed a loading placeholder.
+A regression test reproduces the client behavior that could cause the race.
+The guest logs cannot prove the source microphone or the cause of the first
+failed recording. The phone preview is separate from physical lens evidence.
 
 This package is tied to the CES demo Hub and a single registered staging
 owner. Keep it off the public channel. Production needs a general gateway and
@@ -55,7 +89,7 @@ after a Hub or Bridge update.
 
 ## Device acceptance
 
-1. Verify the owner is Active and 0.5.4 is the selected build in
+1. Verify the owner is Active and 0.5.5 is the selected build in
    [Even Beta](https://hub.evenrealities.com/docs/test/beta-testing). Install
    from the beta tester section and check for the glasses menu entry.
 2. Sign in through staging Portal in the installed phone app. Confirm the
