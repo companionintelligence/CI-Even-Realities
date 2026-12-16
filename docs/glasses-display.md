@@ -22,17 +22,18 @@ Technical details about the Even Realities G2 MicroLED display and how `GlassesR
 | Property | Value |
 |---|---|
 | Display type | Binocular MicroLED waveguide |
-| Resolution | 640 × 350 px |
+| Resolution | 576 × 288 px per eye |
 | Color | Green on black (monochrome) |
 | Connectivity | Bluetooth Low Energy (BLE) via phone |
-| Audio | Bone-conduction speakers (on-device TTS handled by phone via Web Speech API) |
-| Input | Capacitive touchbar (left arm), optional Even Ring |
+| Audio | Four-mic input; no glasses speaker (optional TTS plays on the phone) |
+| Input | Temple touchpads, optional R1 ring |
 
 ---
 
 ## Display constraints
 
-The G2 display renders text in a fixed-size monospace-equivalent font. The usable text area within the 640 × 350 display is:
+The G2 display renders text in a fixed-size font. The app uses a 488 px text
+container within the 576 × 288 canvas:
 
 | Parameter | Value |
 |---|---|
@@ -155,12 +156,15 @@ Once a response is fully rendered, users navigate with the **Even Ring** or touc
 
 | Gesture | SDK Event | Action |
 |---|---|---|
-| Single tap | `CLICK_EVENT` | Next page (`nextPage()`) |
-| Double tap | `DOUBLE_CLICK_EVENT` | Clear conversation |
-| Scroll up | `SCROLL_TOP_EVENT` | Previous page (`prevPage()`) |
-| Scroll down | `SCROLL_BOTTOM_EVENT` | Next page (`nextPage()`) |
-| Long press start | `FOREGROUND_ENTER_EVENT` | Begin voice recording |
-| Long press end | `FOREGROUND_EXIT_EVENT` | Stop recording, transcribe, send |
+| Single tap | `sysEvent` / `CLICK_EVENT` | Deny an active prompt; otherwise next page |
+| Double tap | `sysEvent` / `DOUBLE_CLICK_EVENT` | Approve an active prompt; otherwise system exit confirmation |
+| Scroll up | `textEvent` / `SCROLL_TOP_EVENT` | Previous page (`prevPage()`) |
+| Scroll down | `textEvent` / `SCROLL_BOTTOM_EVENT` | Next page (`nextPage()`) |
+| Long press start | `sysEvent` / `LONG_PRESS_EVENT` | Begin G2 voice recording |
+| Long press end | `sysEvent` / `LONG_PRESS_RELEASE_EVENT` | Stop recording, transcribe, send |
+
+`FOREGROUND_ENTER_EVENT` and `FOREGROUND_EXIT_EVENT` describe the system menu
+overlay and do not start or stop recording.
 
 ---
 
@@ -180,7 +184,8 @@ const container = new CreateStartUpPageContainer({
       xPosition: 0,
       yPosition: 0,
       width: 488,
-      height: 350,
+      height: 288,
+      isEventCapture: 1,
       content: '',
     }),
   ],
@@ -213,7 +218,8 @@ await bridge.rebuildPageContainer(
         xPosition: 0,
         yPosition: 0,
         width: 488,
-        height: 350,
+        height: 288,
+        isEventCapture: 1,
         content: 'Hello, world!\n[1/2]',
       }),
     ],

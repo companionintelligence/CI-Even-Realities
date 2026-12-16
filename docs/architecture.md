@@ -86,13 +86,13 @@ User          G2 Glasses    MicCapture    STT             ApiAdapter    AI Backe
  │                │              │          │                  │              │              │
  │  long-press    │              │          │                  │              │              │
  │────────────────►              │          │                  │              │              │
- │           FOREGROUND_ENTER    │          │                  │              │              │
+ │           LONG_PRESS_EVENT    │          │                  │              │              │
  │                │──────────────►          │                  │              │              │
  │                │         startCapture()  │                  │              │              │
  │                │              │          │                  │              │              │
  │  release       │              │          │                  │              │              │
  │────────────────►              │          │                  │              │              │
- │           FOREGROUND_EXIT     │          │                  │              │              │
+ │        LONG_PRESS_RELEASE     │          │                  │              │              │
  │                │──────────────►          │                  │              │              │
  │                │         stopCapture()   │                  │              │              │
  │                │              │─────────►│                  │              │              │
@@ -166,8 +166,10 @@ If the bridge is not available (running in a plain browser), the `await` rejects
 | `OsEventTypeList.DOUBLE_CLICK_EVENT` | Double ring tap |
 | `OsEventTypeList.SCROLL_TOP_EVENT` | Ring scroll up |
 | `OsEventTypeList.SCROLL_BOTTOM_EVENT` | Ring scroll down |
-| `OsEventTypeList.FOREGROUND_ENTER_EVENT` | Long-press begin |
-| `OsEventTypeList.FOREGROUND_EXIT_EVENT` | Long-press end |
+| `OsEventTypeList.LONG_PRESS_EVENT` | Long-press begin |
+| `OsEventTypeList.LONG_PRESS_RELEASE_EVENT` | Long-press end |
+| `OsEventTypeList.FOREGROUND_ENTER_EVENT` | System menu overlay opened; no mic action |
+| `OsEventTypeList.FOREGROUND_EXIT_EVENT` | System menu overlay closed; no mic action |
 
 ---
 

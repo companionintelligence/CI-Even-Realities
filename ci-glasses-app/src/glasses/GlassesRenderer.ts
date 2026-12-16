@@ -8,7 +8,7 @@
  *  - Usable text width: 488 px
  *  - Font size: ~21 px (monospace-equivalent)
  *  - Lines per screen: 5
- *  - Display: 640×350 MicroLED (green on black)
+ *  - Display canvas: 576×288 MicroLED (green on black)
  */
 
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
@@ -21,6 +21,7 @@ import {
 } from '@evenrealities/even_hub_sdk';
 
 const DISPLAY_WIDTH_PX = 488;
+const DISPLAY_HEIGHT_PX = 288;
 const FONT_SIZE_PX = 21;
 const LINES_PER_SCREEN = 5;
 // Approximate characters per line. 0.55 is an empirically-determined ratio of
@@ -68,7 +69,8 @@ export class GlassesRenderer {
           xPosition: 0,
           yPosition: 0,
           width: DISPLAY_WIDTH_PX,
-          height: 350,
+          height: DISPLAY_HEIGHT_PX,
+          isEventCapture: 1,
           content: '',
         }),
       ],
@@ -264,7 +266,8 @@ export class GlassesRenderer {
           xPosition: 0,
           yPosition: 0,
           width: DISPLAY_WIDTH_PX,
-          height: 350,
+          height: DISPLAY_HEIGHT_PX,
+          isEventCapture: 1,
           content: text,
         }),
       ],
