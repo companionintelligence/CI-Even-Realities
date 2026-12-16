@@ -16,11 +16,9 @@ export interface StoragePort {
 /** Backing store that speaks `window.localStorage` (browser / simulator). */
 export const localStoragePort: StoragePort = {
   async get(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
+    // A failed read is not an absent logout marker. The auth store must
+    // fail closed instead of restoring a token from bridge storage.
+    return localStorage.getItem(key);
   },
   async set(key, value) {
     localStorage.setItem(key, value);

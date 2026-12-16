@@ -101,7 +101,18 @@ export class AuthStore {
     await this.storageMutation;
     if (this.loaded) return;
     const storage = this.storage;
-    const signedOut = await this.anchorStorage.get(LOGOUT_KEY);
+    let signedOut: string | null;
+    try {
+      signedOut = await this.anchorStorage.get(LOGOUT_KEY);
+    } catch {
+      // The anchor holds the cross-store sign-out marker. If it is unreadable,
+      // a bridge token could be a stale replica from before logout.
+      this.tokens = undefined;
+      this.identity = {};
+      this.sessionEpoch++;
+      this.loaded = true;
+      return;
+    }
     const raw = await storage.get(TOKENS_KEY);
     if (storage !== this.storage ||
         generation !== this.storageGeneration ||

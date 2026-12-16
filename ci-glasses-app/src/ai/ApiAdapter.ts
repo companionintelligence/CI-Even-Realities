@@ -111,35 +111,48 @@ export class ApiAdapter {
     signal?: AbortSignal,
     metadata?: Record<string, unknown>
   ): AsyncGenerator<AgentEvent> {
-    const forceCompletions = HUB_ROUTED_KINDS.has(this.config.backendKind);
+    const requestConfig = this.config;
+    const requestProvider = this.tokenProvider;
+    const sessionEpoch = requestProvider?.getSessionEpoch?.();
+    const assertCurrent = () => {
+      signal?.throwIfAborted();
+      if (this.config !== requestConfig || this.tokenProvider !== requestProvider ||
+          requestProvider?.getSessionEpoch?.() !== sessionEpoch) {
+        throw new Error('Companion session or backend settings changed. Send the request again.');
+      }
+    };
+    const forceCompletions = HUB_ROUTED_KINDS.has(requestConfig.backendKind);
     const useResponses = forceCompletions
       ? false
-      : await this.shouldUseResponsesApi(signal);
+      : await this.shouldUseResponsesApi(requestConfig, signal);
 
     // Throw immediately if the signal was aborted while waiting on the probe.
-    signal?.throwIfAborted();
+    assertCurrent();
 
     if (useResponses) {
       try {
-        yield* this.responsesApi.sendEvents(userText, signal);
+        yield* this.responsesApi.sendEvents(userText, signal, assertCurrent);
+        assertCurrent();
         return;
       } catch (e) {
-        if (!this.isEndpointMissing(e)) throw e;
+        assertCurrent();
+        if (!this.isEndpointMissing(e, requestConfig)) throw e;
         // The OPTIONS probe said the Responses API exists but the real POST
         // says it doesn't. Servers with global CORS handling (agent-hub,
         // Express `cors()`, …) answer a preflight 2xx for ANY path, so the
         // probe cannot be trusted. ResponsesApiError is only thrown before any
         // text is yielded, so retrying this turn on Chat Completions can't
         // duplicate output. Remember it so later turns skip the dead endpoint.
-        this.responsesApiSupported = false;
+        if (this.config === requestConfig) this.responsesApiSupported = false;
       }
     }
 
+    assertCurrent();
     const meta = {
       ...(metadata ?? {}),
-      agent_kind: this.config.backendKind,
+      agent_kind: requestConfig.backendKind,
     };
-    yield* this.chatCompletions.sendEvents(userText, signal, meta);
+    yield* this.chatCompletions.sendEvents(userText, signal, meta, assertCurrent);
   }
 
   /**
@@ -148,9 +161,9 @@ export class ApiAdapter {
    * surface its error — and only for endpoint-missing statuses, so a real
    * server failure (500, …) is never silently masked.
    */
-  private isEndpointMissing(e: unknown): boolean {
+  private isEndpointMissing(e: unknown, config: BackendConfig): boolean {
     return (
-      this.config.apiMode === 'auto' &&
+      config.apiMode === 'auto' &&
       e instanceof ResponsesApiError &&
       ENDPOINT_MISSING_STATUSES.has(e.status)
     );
@@ -435,8 +448,8 @@ export class ApiAdapter {
     };
   }
 
-  private async shouldUseResponsesApi(signal?: AbortSignal): Promise<boolean> {
-    switch (this.config.apiMode) {
+  private async shouldUseResponsesApi(config: BackendConfig, signal?: AbortSignal): Promise<boolean> {
+    switch (config.apiMode) {
       case 'responses':
         return true;
       case 'completions':
@@ -452,23 +465,26 @@ export class ApiAdapter {
         // If the probe rejects (e.g. aborted or network error), clear the cache
         // so the next call can start a fresh probe.
         if (!this.responsesApiProbe) {
-          this.responsesApiProbe = this.probeResponsesApi(signal).then(
+          const probe = this.probeResponsesApi(config, signal).then(
             (result) => {
-              this.responsesApiSupported = result;
+              if (this.config === config && this.responsesApiProbe === probe) {
+                this.responsesApiSupported = result;
+              }
               return result;
             },
             (err: unknown) => {
               // Clear the cached probe so a subsequent caller can retry.
-              this.responsesApiProbe = undefined;
+              if (this.responsesApiProbe === probe) this.responsesApiProbe = undefined;
               throw err;
             }
           );
+          this.responsesApiProbe = probe;
         }
         return this.responsesApiProbe;
     }
   }
 
-  private async probeResponsesApi(signal?: AbortSignal): Promise<boolean> {
+  private async probeResponsesApi(config: BackendConfig, signal?: AbortSignal): Promise<boolean> {
     try {
       // Combine the caller's AbortSignal with an internal timeout so the probe
       // is cancelled immediately when the user aborts (e.g. double-tap to
@@ -478,7 +494,7 @@ export class ApiAdapter {
         signal
           ? AbortSignal.any([signal, timeout])
           : timeout;
-      const res = await fetch(`${this.config.baseUrl}/v1/responses`, {
+      const res = await fetch(`${config.baseUrl}/v1/responses`, {
         method: 'OPTIONS',
         signal: combinedSignal,
       });
