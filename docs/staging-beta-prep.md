@@ -84,9 +84,11 @@ install for the glasses menu and locked-phone lifecycle before review.
 After signing in again through Portal, the live phone picker showed
 Companion selected and the two local IDs listed above. The day-trip shortcut
 returned a five-item checklist in chat and the G2 preview. The staging
-service confirmed HTTP 200 for chat at 12:41 PST. A phone preview does not
-prove lens output. See the [challenge plan](daily-utility-entry.md) for the
-remaining public release work.
+service returned HTTP 200 for the shortcut in 3.36 seconds. From 12:41:14
+through 12:48:54 PST the guest recorded that one chat and zero transcriptions.
+The physical microphone and lens display still need a wearer check.
+See the [challenge plan](daily-utility-entry.md) for the remaining public
+release work.
 
 ## Local 0.5.7 candidate
 
@@ -221,9 +223,10 @@ after a Hub or Bridge update.
 
 ## Device acceptance
 
-1. Verify the owner is Active and 0.5.5 is the selected build in
+1. Verify the owner is Active and 0.5.6 is the selected build in
    [Even Beta](https://hub.evenrealities.com/docs/test/beta-testing). Install
-   from the beta tester section and check for the glasses menu entry.
+   from the beta tester section. Check the glasses menu entry and confirm
+   **CES 0.5.6** under Account on the phone.
 2. Sign in through staging Portal in the installed phone app. Confirm the
    signed-in account, run Test Connection and send a short typed question.
 3. Hold the G2 touchbar, speak a question and release. Check transcription,
