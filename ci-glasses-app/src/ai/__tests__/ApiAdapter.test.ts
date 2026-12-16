@@ -49,6 +49,40 @@ describe('ApiAdapter', () => {
     vi.unstubAllGlobals();
   });
 
+  it('never sends an original prompt to a new backend after an auto-mode probe', async () => {
+    let resolveOldProbe!: (response: Response) => void;
+    const oldProbe = new Promise<Response>((resolve) => { resolveOldProbe = resolve; });
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === 'https://old.example.test/v1/responses' && init?.method === 'OPTIONS') return oldProbe;
+      if (init?.method === 'OPTIONS') return new Response(null, { status: 404 });
+      return makeCompletionsResponse('ok');
+    });
+    const oldConfig = { ...BASE_CONFIG, baseUrl: 'https://old.example.test' };
+    const adapter = new ApiAdapter(oldConfig);
+    const pending = collect(adapter.sendMessage('private old prompt'));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    adapter.updateConfig({ ...oldConfig, baseUrl: 'https://new.example.test' });
+    resolveOldProbe(new Response(null, { status: 404 }));
+    await expect(pending).rejects.toThrow(/session or backend settings changed/);
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')).toHaveLength(0);
+    await collect(adapter.sendMessage('new prompt'));
+    const posted = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST');
+    expect(posted.map(([url]) => url)).toEqual(['https://new.example.test/v1/chat/completions']);
+    expect(JSON.stringify(posted[0]?.[1])).not.toContain('private old prompt');
+  });
+
+  it('honors a captured UI turn binding before the async generator starts', async () => {
+    const adapter = new ApiAdapter({ ...BASE_CONFIG, apiMode: 'completions' });
+    let current = true;
+    const stream = adapter.sendMessageEvents('captured voice', undefined, undefined, () => {
+      if (!current) throw new Error('turn changed');
+    });
+    current = false;
+    await expect((async () => { for await (const _event of stream) { /* consume */ } })())
+      .rejects.toThrow('turn changed');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   describe('Test Connection against Companion bridge', () => {
     const health = () => new Response(JSON.stringify({ service: 'ci-glasses-agent-hub' }), { status: 200 });
     const capabilities = (overrides: Record<string, unknown> = {}) => new Response(JSON.stringify({

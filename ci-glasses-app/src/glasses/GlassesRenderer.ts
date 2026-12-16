@@ -100,6 +100,7 @@ export class GlassesRenderer {
   private initialized = false;
   private viewContext = INITIAL_CONTEXT;
   private appliedContext = INITIAL_CONTEXT;
+  private sendQueue: Promise<void> = Promise.resolve();
 
   constructor(private bridge: EvenAppBridge) {}
 
@@ -248,6 +249,14 @@ export class GlassesRenderer {
    * packet shouldn't blank the HUD for the rest of the turn.
    */
   private async sendText(text: string): Promise<void> {
+    const context = this.viewContext;
+    const pending = this.sendQueue.catch(() => undefined).then(() => this.sendTextNow(text, context));
+    this.sendQueue = pending.catch(() => undefined);
+    return pending;
+  }
+
+  /** Serialize BLE writes so an older answer cannot overwrite a session reset. */
+  private async sendTextNow(text: string, context: string): Promise<void> {
     if (!this.initialized) {
       await this.init();
     }
@@ -256,7 +265,7 @@ export class GlassesRenderer {
     for (let attempt = 0; attempt < SEND_MAX_ATTEMPTS; attempt++) {
       if (attempt > 0) await sleep(SEND_RETRY_BACKOFF_MS);
       try {
-        if (await this.trySend(text)) return;
+        if (await this.trySend(text, context)) return;
         lastError = new Error(
           'GlassesRenderer: both textContainerUpgrade and rebuildPageContainer failed'
         );
@@ -270,17 +279,17 @@ export class GlassesRenderer {
   }
 
   /** One attempt: lightweight update, falling back to a full rebuild. */
-  private async trySend(text: string): Promise<boolean> {
-    if (this.appliedContext !== this.viewContext) {
+  private async trySend(text: string, context: string): Promise<boolean> {
+    if (this.appliedContext !== context) {
       const contextOk = await this.bridge.textContainerUpgrade(
         new TextContainerUpgrade({
           containerID: CONTEXT_CONTAINER_ID,
           containerName: 'context',
-          content: this.viewContext,
+          content: context,
         })
       );
-      if (!contextOk) return this.rebuild(text);
-      this.appliedContext = this.viewContext;
+      if (!contextOk) return this.rebuild(text, context);
+      this.appliedContext = context;
     }
 
     const ok = await this.bridge.textContainerUpgrade(
@@ -292,18 +301,18 @@ export class GlassesRenderer {
     );
     if (ok) return true;
 
-    return this.rebuild(text);
+    return this.rebuild(text, context);
   }
 
-  private async rebuild(text: string): Promise<boolean> {
+  private async rebuild(text: string, context: string): Promise<boolean> {
     const container = new RebuildPageContainer({
       containerTotalNum: 3,
-      textObject: pageText(text, this.viewContext),
+      textObject: pageText(text, context),
     });
     const ok = await this.bridge.rebuildPageContainer(container);
     if (ok) {
       this.initialized = true;
-      this.appliedContext = this.viewContext;
+      this.appliedContext = context;
     }
     return ok;
   }

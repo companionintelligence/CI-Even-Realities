@@ -50,6 +50,23 @@ function fakeClient(over: Partial<OidcClient> = {}): OidcClient {
 }
 
 describe('AuthStore', () => {
+  it('never restores a residual bridge token when the local logout marker is unreadable', async () => {
+    const anchor = memStorage();
+    const read = anchor.get;
+    anchor.get = async (key) => {
+      if (key === 'ci-oidc-logout-marker') throw new Error('localStorage blocked');
+      return read(key);
+    };
+    const bridge = memStorage();
+    bridge.map.set('ci-oidc-tokens', JSON.stringify(tokens()));
+    for (let relaunch = 0; relaunch < 2; relaunch++) {
+      const store = new AuthStore(fakeClient(), anchor);
+      await store.load();
+      await store.useStorage(bridge);
+      expect(store.isSignedIn()).toBe(false);
+      expect(await store.getValidAccessToken()).toBeUndefined();
+    }
+  });
   it('signs in, derives identity, and persists', async () => {
     const storage = memStorage();
     const store = new AuthStore(fakeClient(), storage);

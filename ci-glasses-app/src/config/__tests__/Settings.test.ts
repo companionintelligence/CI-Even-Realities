@@ -37,6 +37,16 @@ describe('Settings', () => {
   });
 
   describe('get()', () => {
+    it('notifies active subscribers when the recipient settings change', () => {
+      const settings = new Settings();
+      const onChange = vi.fn();
+      const unsubscribe = settings.subscribe(onChange);
+      settings.set({ model: 'another-recipient-model' });
+      expect(onChange).toHaveBeenCalledOnce();
+      unsubscribe();
+      settings.reset();
+      expect(onChange).toHaveBeenCalledOnce();
+    });
     it('increments its revision when settings change or reset', () => {
       const settings = new Settings();
       const initial = settings.getRevision();

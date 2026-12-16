@@ -125,6 +125,16 @@ export class ChatView {
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
   }
 
+  /** Remove prior-account chat and HUD preview when the recipient changes. */
+  clearConversation(): void {
+    this.messages = [];
+    this.messagesEl.replaceChildren(this.emptyEl);
+    this.emptyEl.style.display = '';
+    this.glassesPreview.textContent = '';
+    this.glassesContext.textContent = 'SESSION / RESET';
+    this.setStreaming(false);
+  }
+
   /** Update the last assistant message content (for streaming). */
   updateLastAssistantMessage(content: string): void {
     const last = this.messages[this.messages.length - 1];

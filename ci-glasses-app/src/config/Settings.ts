@@ -141,6 +141,7 @@ const DEFAULT_CONFIG: BackendConfig = {
 export class Settings {
   private config: BackendConfig;
   private revision = 0;
+  private listeners = new Set<() => void>();
 
   constructor() {
     this.config = this.load();
@@ -154,16 +155,23 @@ export class Settings {
     return this.revision;
   }
 
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
   set(patch: Partial<BackendConfig>): void {
     this.config = { ...this.config, ...patch };
     this.revision++;
     this.save();
+    for (const listener of this.listeners) listener();
   }
 
   reset(): void {
     this.config = { ...DEFAULT_CONFIG };
     this.revision++;
     this.save();
+    for (const listener of this.listeners) listener();
   }
 
   private load(): BackendConfig {

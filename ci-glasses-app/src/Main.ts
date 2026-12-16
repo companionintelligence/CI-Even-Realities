@@ -45,6 +45,12 @@ import { OidcClient } from './auth/OidcClient.ts';
 import { AuthStore } from './auth/AuthStore.ts';
 import { localStoragePort, bridgeStoragePort } from './auth/StoragePort.ts';
 import {
+  captureTurnBinding,
+  isTurnBindingCurrent,
+  assertTurnBindingCurrent,
+  type TurnBinding,
+} from './auth/TurnBinding.ts';
+import {
   OidcTokenProvider,
   StaticKeyProvider,
   type TokenProvider,
@@ -93,7 +99,7 @@ async function main(): Promise<void> {
     void authStore.invalidateForCurrentConfig().catch(() => undefined);
   }
 
-  let tokenProvider: TokenProvider;
+  let tokenProvider: TokenProvider = new StaticKeyProvider(() => '');
   function refreshTokenProvider(): void {
     const c = settings.get();
     if (!untrustedBackendOverride) adapter.updateConfig(c);
@@ -133,6 +139,7 @@ async function main(): Promise<void> {
       await oidcClient.redirectToLogin();
     },
     signOut: async () => {
+      clearPrivateConversation();
       try {
         await authStore.signOut();
       } finally {
@@ -141,6 +148,7 @@ async function main(): Promise<void> {
       }
     },
     completeManual: async (input: string) => {
+      clearPrivateConversation();
       applyOidcSettings();
       const tokens = await oidcClient.completeLoginFromRedirect(input);
       await authStore.signIn(tokens);
@@ -157,15 +165,21 @@ async function main(): Promise<void> {
    * Glasses-side session id. Sent in chat-completion metadata so the hub can
    * correlate approve-POSTs with the in-flight agent process.
    */
-  const sessionId = (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+  const newSessionId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `s-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  let sessionId = newSessionId();
+  let sessionBinding: TurnBinding | null = null;
+  let currentAbortController: AbortController | null = null;
+  let activeAiBinding: TurnBinding | null = null;
 
   /** Currently displayed permission prompt, if any. */
   let activePrompt: {
     id: string;
     approveOption: string;
     denyOption: string;
+    binding: TurnBinding;
+    sessionId: string;
   } | null = null;
 
   // ── Root layout ───────────────────────────────────────────────────────────
@@ -210,6 +224,35 @@ async function main(): Promise<void> {
   const homeView = new HomeView(viewContainer, showChat, showSettings);
   const chatView = new ChatView(viewContainer, statusBar);
   const settingsView = new SettingsView(viewContainer, settings, adapter, authPanel);
+  function conversationIdentity(): string {
+    const c = settings.get();
+    return JSON.stringify([
+      c.baseUrl, c.backendKind, c.model, c.authMode, c.apiKey,
+      c.oidcIssuer, c.oidcClientId, c.oidcScope,
+      authStore.getSessionEpoch(),
+    ]);
+  }
+  function clearPrivateConversation(): void {
+    currentAbortController?.abort();
+    currentAbortController = null;
+    activeAiBinding = null;
+    sessionBinding = null;
+    activePrompt = null;
+    adapter.clearHistory();
+    chatView.clearConversation();
+    chatView.setProcessingState(false);
+    statusBar.setStatus(bridge ? 'connected' : 'disconnected');
+    // Remove an old owner's permission card from the physical display too.
+    void renderer?.showStatus('Session changed', 'SESSION / RESET').catch(() => undefined);
+  }
+  let displayedIdentity = conversationIdentity();
+  settings.subscribe(() => {
+    const next = conversationIdentity();
+    if (next !== displayedIdentity) {
+      displayedIdentity = next;
+      clearPrivateConversation();
+    }
+  });
   settingsView.onConnectionTested((result) => {
     homeView.updateCapabilities(fromConnectionResult(result));
   });
@@ -308,6 +351,8 @@ async function main(): Promise<void> {
         id: 'demo-prompt',
         approveOption: 'approve',
         denyOption: 'deny',
+        binding: captureTurnBinding(settings, tokenProvider),
+        sessionId,
       };
       const demoCard = {
         tool: 'Bash',
@@ -334,6 +379,9 @@ async function main(): Promise<void> {
       // must never approve an agent action (e.g. a Bash command). A denial is
       // recoverable — the agent can simply re-ask.
       if (inputAction === 'click') {
+        if (activePrompt && !isTurnBindingCurrent(activePrompt.binding, settings, tokenProvider)) {
+          activePrompt = null;
+        }
         if (activePrompt) {
           await respondToPrompt(activePrompt.denyOption, '🚫 Denied');
         } else {
@@ -344,6 +392,9 @@ async function main(): Promise<void> {
       // Double-click — APPROVE an active prompt with a deliberate gesture;
       // otherwise open the Even Hub system exit confirmation on the root page.
       if (inputAction === 'doubleClick') {
+        if (activePrompt && !isTurnBindingCurrent(activePrompt.binding, settings, tokenProvider)) {
+          activePrompt = null;
+        }
         await handleRootDoubleTap(activeBridge, activePrompt, (optionId) =>
           respondToPrompt(optionId, '✅ Approved')
         );
@@ -378,12 +429,12 @@ async function main(): Promise<void> {
   }
 
   // ── Voice pipeline ────────────────────────────────────────────────────────
-  let currentAbortController: AbortController | null = null;
   type MicSource = 'glasses' | 'phone';
   let activeCapture: {
     source: MicSource;
     mic: MicCapture;
     ready: Promise<void>;
+    binding: TurnBinding;
   } | null = null;
   let micProcessing = false;
 
@@ -421,11 +472,17 @@ async function main(): Promise<void> {
       });
       return;
     }
-    const capture = { source, mic, ready: mic.startCapture() };
+    const capture = { source, mic, binding: captureTurnBinding(settings, tokenProvider), ready: mic.startCapture() };
     activeCapture = capture;
     try {
       await capture.ready;
       if (activeCapture !== capture) return;
+      if (!isTurnBindingCurrent(capture.binding, settings, tokenProvider)) {
+        await capture.mic.stopCapture().catch(() => undefined);
+        activeCapture = null;
+        chatView.setMicState('idle');
+        return;
+      }
       statusBar.setStatus('recording');
       chatView.setMicState('recording');
       await safeHud(() => showHudStatus(
@@ -454,13 +511,15 @@ async function main(): Promise<void> {
     let userText = '';
     try {
       await capture.ready;
+      // Always stop an already-started microphone, even after an account or
+      // backend switch. Discard its audio before any STT request in that case.
       const audioBuffer = await capture.mic.stopCapture();
+      assertTurnBindingCurrent(capture.binding, settings, tokenProvider);
       const cfg = settings.get();
-      const revision = settings.getRevision();
-      const provider = tokenProvider;
-      const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, undefined, provider, cfg.authMode,
-        () => settings.getRevision() === revision && tokenProvider === provider);
+      const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, undefined, capture.binding.provider, cfg.authMode,
+        () => isTurnBindingCurrent(capture.binding, settings, tokenProvider));
       userText = await whisper.transcribe(audioBuffer, 'wav');
+      assertTurnBindingCurrent(capture.binding, settings, tokenProvider);
     } catch (e) {
       console.error('STT failed:', e);
       await safeHud(() => showHudStatus('❌ Transcription failed', 'STT / ERROR'));
@@ -478,21 +537,36 @@ async function main(): Promise<void> {
       return;
     }
 
-    await sendToAI(userText);
+    if (!isTurnBindingCurrent(capture.binding, settings, tokenProvider)) {
+      chatView.setProcessingState(false);
+      return;
+    }
+    await sendToAI(userText, capture.binding);
   }
 
-  async function sendToAI(userText: string): Promise<void> {
+  async function sendToAI(userText: string, inheritedBinding?: TurnBinding): Promise<void> {
+    const binding = inheritedBinding ?? captureTurnBinding(settings, tokenProvider);
+    if (!isTurnBindingCurrent(binding, settings, tokenProvider)) return;
+    const turnConfig = untrustedBackendOverride ? effectiveCfg : settings.get();
     // Keep the selected target label tied to this turn even if Settings
     // changes while its stream is still in flight.
-    const selectedKind = untrustedBackendOverride
-      ? effectiveCfg.backendKind
-      : settings.get().backendKind;
+    const selectedKind = turnConfig.backendKind;
     // Cancel any in-flight request before starting a new one — abort the
     // local fetch AND tell the hub to stop the superseded turn server-side,
     // since a dropped connection alone no longer does that (see
     // ApiAdapter.cancelSession).
     currentAbortController?.abort();
-    void adapter.cancelSession(sessionId);
+    if (activeAiBinding && isTurnBindingCurrent(activeAiBinding, settings, tokenProvider)) {
+      void adapter.cancelSession(sessionId);
+    }
+    if (!sessionBinding || !isTurnBindingCurrent(sessionBinding, settings, tokenProvider)) {
+      sessionId = newSessionId();
+      sessionBinding = binding;
+      adapter.clearHistory();
+      activePrompt = null;
+    }
+    activeAiBinding = binding;
+    const turnSessionId = sessionId;
     currentAbortController = new AbortController();
     const { signal } = currentAbortController;
     statusBar.setStatus('thinking');
@@ -501,6 +575,14 @@ async function main(): Promise<void> {
       await showHudStatus('🤔 Thinking...', 'THINKING');
     } catch (e) {
       console.error('Failed to update glasses thinking status:', e);
+    }
+    if (!isTurnBindingCurrent(binding, settings, tokenProvider)) {
+      if (activeAiBinding === binding) {
+        activeAiBinding = null;
+        statusBar.setStatus(bridge ? 'connected' : 'disconnected');
+        chatView.setProcessingState(false);
+      }
+      return;
     }
 
     chatView.addMessage({
@@ -529,6 +611,7 @@ async function main(): Promise<void> {
     // ever fails) and the HUD should resume updating on its own.
     let hudDegradedThisTurn = false;
     async function flushGlasses(force = false): Promise<void> {
+      assertTurnBindingCurrent(binding, settings, tokenProvider);
       if (!renderer || activePrompt) return;
       const now = Date.now();
       if (!force && now - lastDisplayFlush < DISPLAY_THROTTLE_MS) return;
@@ -536,6 +619,7 @@ async function main(): Promise<void> {
       try {
         const context = answerContext(selectedKind);
         await renderer.displayText(fullResponse, context);
+        assertTurnBindingCurrent(binding, settings, tokenProvider);
         chatView.updateGlassesPreview(fullResponse, context);
         hudDegradedThisTurn = false;
         statusBar.setHudDegraded(false);
@@ -557,11 +641,12 @@ async function main(): Promise<void> {
       // the very next message. `use_memory` asks the hub to recall from
       // Companion Memory before replying and save the exchange back after.
       const stream = adapter.sendMessageEvents(userText, signal, {
-        session_id: sessionId,
-        use_memory: settings.get().useMemory,
-      });
+        session_id: turnSessionId,
+        use_memory: turnConfig.useMemory,
+      }, () => assertTurnBindingCurrent(binding, settings, tokenProvider));
 
       for await (const evt of stream) {
+        assertTurnBindingCurrent(binding, settings, tokenProvider);
         if (evt.type === 'text') {
           fullResponse += evt.delta;
           chatView.updateLastAssistantMessage(fullResponse);
@@ -587,6 +672,8 @@ async function main(): Promise<void> {
             id: evt.id,
             approveOption: approveOpt?.id ?? 'approve',
             denyOption: denyOpt?.id ?? 'deny',
+            binding,
+            sessionId: turnSessionId,
           };
           chatView.addMessage({
             role: 'system',
@@ -611,13 +698,17 @@ async function main(): Promise<void> {
       }
 
       await flushGlasses(true);
+      assertTurnBindingCurrent(binding, settings, tokenProvider);
 
-      const cfg = settings.get();
-      if (cfg.ttsEnabled && fullResponse) {
+      if (turnConfig.ttsEnabled && fullResponse) {
         tts.setEnabled(true);
         tts.speak(fullResponse);
       }
     } catch (e) {
+      if (!isTurnBindingCurrent(binding, settings, tokenProvider)) {
+        if (activePrompt?.binding === binding) activePrompt = null;
+        return;
+      }
       if (e instanceof DOMException && e.name === 'AbortError') {
         chatView.updateLastAssistantMessage('(cancelled)');
         return;
@@ -627,25 +718,36 @@ async function main(): Promise<void> {
       chatView.updateLastAssistantMessage(`❌ Error: ${errMsg}`);
       await safeHud(() => showHudStatus(`❌ ${errMsg.slice(0, 60)}`, 'REQUEST / ERROR'));
     } finally {
-      statusBar.setStatus(bridge ? 'connected' : 'disconnected');
-      chatView.setProcessingState(false);
+      if (activeAiBinding === binding) {
+        statusBar.setStatus(bridge ? 'connected' : 'disconnected');
+        chatView.setProcessingState(false);
+      }
     }
   }
 
   async function respondToPrompt(optionId: string, hudMsg: string): Promise<void> {
     if (!activePrompt) return;
     const prompt = activePrompt;
+    if (!isTurnBindingCurrent(prompt.binding, settings, tokenProvider)) {
+      activePrompt = null;
+      return;
+    }
     // Clear optimistically; we restore it on failure so the user can retry
     // (the prompt card is still on-screen unless something else over-wrote
     // the HUD, but the gesture state machine needs activePrompt to route
     // taps back to respondToPrompt instead of nextPage).
     activePrompt = null;
     const result = await submitPromptDecision(
-      () => adapter.approvePrompt(sessionId, prompt.id, optionId),
-      (message) => showHudStatus(message, 'ACTION / RESULT'),
+      () => {
+        assertTurnBindingCurrent(prompt.binding, settings, tokenProvider);
+        return adapter.approvePrompt(prompt.sessionId, prompt.id, optionId);
+      },
+      (message) => isTurnBindingCurrent(prompt.binding, settings, tokenProvider)
+        ? showHudStatus(message, 'ACTION / RESULT') : undefined,
       hudMsg,
       'Failed - 2x tap: approve / tap: deny'
     );
+    if (!isTurnBindingCurrent(prompt.binding, settings, tokenProvider)) return;
     if (result.kind === 'delivered') {
       chatView.addMessage({
         role: 'system',

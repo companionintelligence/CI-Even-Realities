@@ -109,13 +109,16 @@ export class ApiAdapter {
   async *sendMessageEvents(
     userText: string,
     signal?: AbortSignal,
-    metadata?: Record<string, unknown>
+    metadata?: Record<string, unknown>,
+    assertTurnCurrent: () => void = () => undefined
   ): AsyncGenerator<AgentEvent> {
+    assertTurnCurrent();
     const requestConfig = this.config;
     const requestProvider = this.tokenProvider;
     const sessionEpoch = requestProvider?.getSessionEpoch?.();
     const assertCurrent = () => {
       signal?.throwIfAborted();
+      assertTurnCurrent();
       if (this.config !== requestConfig || this.tokenProvider !== requestProvider ||
           requestProvider?.getSessionEpoch?.() !== sessionEpoch) {
         throw new Error('Companion session or backend settings changed. Send the request again.');

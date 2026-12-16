@@ -34,7 +34,8 @@ export class ChatCompletions {
   ) {}
 
   updateConfig(config: BackendConfig): void {
-    if (this.config.baseUrl !== config.baseUrl || this.config.authMode !== config.authMode ||
+    if (this.config.baseUrl !== config.baseUrl || this.config.model !== config.model ||
+        this.config.authMode !== config.authMode ||
         this.config.apiKey !== config.apiKey || this.config.oidcIssuer !== config.oidcIssuer ||
         this.config.oidcClientId !== config.oidcClientId || this.config.backendKind !== config.backendKind) {
       this.clearHistory();

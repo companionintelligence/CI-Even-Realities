@@ -22,6 +22,27 @@ function makeFakeBridge() {
 }
 
 describe('input capture', () => {
+  it('writes a session reset after an in-flight old answer, preserving reset as the final HUD card', async () => {
+    const { bridge, textContainerUpgrade } = makeFakeBridge();
+    let releaseOld!: (ok: boolean) => void;
+    const oldWrite = new Promise<boolean>((resolve) => { releaseOld = resolve; });
+    textContainerUpgrade.mockImplementation(async (upgrade: TextContainerUpgrade) => {
+      if (upgrade.containerName === 'main' && upgrade.content === 'private old answer') return oldWrite;
+      return true;
+    });
+    const renderer = new GlassesRenderer(bridge);
+    await renderer.init();
+    const old = renderer.displayText('private old answer', 'ANSWER / OLD');
+    await vi.waitFor(() => expect(textContainerUpgrade.mock.calls.some(([u]) => u.content === 'private old answer')).toBe(true));
+    const reset = renderer.showStatus('Session changed', 'SESSION / RESET');
+    expect(textContainerUpgrade.mock.calls.some(([u]) => u.content === 'Session changed')).toBe(false);
+    releaseOld(true);
+    await Promise.all([old, reset]);
+    const mainWrites = textContainerUpgrade.mock.calls
+      .map(([upgrade]) => upgrade)
+      .filter((upgrade) => upgrade.containerName === 'main');
+    expect(mainWrites.map((upgrade) => upgrade.content)).toEqual(['private old answer', 'Session changed']);
+  });
   it('captures input on the startup text page and on a fallback rebuild', async () => {
     const { bridge, textContainerUpgrade, createStartUpPageContainer, rebuildPageContainer } = makeFakeBridge();
     const renderer = new GlassesRenderer(bridge);

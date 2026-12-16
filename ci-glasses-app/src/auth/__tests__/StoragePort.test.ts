@@ -1,7 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { bridgeStoragePort } from '../StoragePort.ts';
+import { bridgeStoragePort, localStoragePort } from '../StoragePort.ts';
 
 describe('bridgeStoragePort', () => {
+  it('propagates an unreadable browser logout marker instead of reporting absence', async () => {
+    const original = globalThis.localStorage;
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('storage denied'); } });
+    try {
+      await expect(localStoragePort.get('ci-oidc-logout-marker')).rejects.toThrow('storage denied');
+    } finally {
+      vi.stubGlobal('localStorage', original);
+    }
+  });
   it('reports a rejected bridge clear instead of treating sign-out as complete', async () => {
     const bridge = {
       setLocalStorage: vi.fn(async () => false),
