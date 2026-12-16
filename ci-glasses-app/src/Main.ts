@@ -171,7 +171,7 @@ async function main(): Promise<void> {
 
   const homeTab = document.createElement('button');
   homeTab.className = 'tab-bar__tab tab-bar__tab--active';
-  homeTab.textContent = '◈ Today';
+  homeTab.textContent = '◈ Home';
 
   const chatTab = document.createElement('button');
   chatTab.className = 'tab-bar__tab';
@@ -467,6 +467,11 @@ async function main(): Promise<void> {
   }
 
   async function sendToAI(userText: string): Promise<void> {
+    // Keep the selected target label tied to this turn even if Settings
+    // changes while its stream is still in flight.
+    const selectedKind = untrustedBackendOverride
+      ? effectiveCfg.backendKind
+      : settings.get().backendKind;
     // Cancel any in-flight request before starting a new one — abort the
     // local fetch AND tell the hub to stop the superseded turn server-side,
     // since a dropped connection alone no longer does that (see
@@ -514,9 +519,6 @@ async function main(): Promise<void> {
       if (!force && now - lastDisplayFlush < DISPLAY_THROTTLE_MS) return;
       lastDisplayFlush = now;
       try {
-        const selectedKind = untrustedBackendOverride
-          ? effectiveCfg.backendKind
-          : settings.get().backendKind;
         const context = answerContext(selectedKind);
         await renderer.displayText(fullResponse, context);
         chatView.updateGlassesPreview(fullResponse, context);
