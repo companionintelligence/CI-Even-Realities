@@ -87,11 +87,38 @@ export class HomeView {
 
     const place = moment('03', 'Place + Go', 'PHONE APP',
       'Companion Scan is a separate phone app. Place recall and Compass on G2 are planned.');
-    const agents = moment('04', 'Agents', 'SEPARATE APP',
-      'Even Terminal runs separately. Companion controls for coding agents are planned.');
+    const agents = moment('04', 'Agents', 'SET UP IN EVEN APP',
+      'Even Terminal opens native coding-agent sessions. Pair it in Even App.');
+    const terminalButton = element('button', 'home-moment__action', 'How to connect');
+    terminalButton.type = 'button';
+    terminalButton.setAttribute('aria-controls', 'home-terminal-setup');
+    terminalButton.setAttribute('aria-expanded', 'false');
+    agents.card.append(terminalButton);
 
     grid.append(today.card, askCard.card, place.card, agents.card);
     this.el.append(grid);
+
+    const terminalSetup = element('section', 'home-terminal-setup');
+    terminalSetup.id = 'home-terminal-setup';
+    terminalSetup.hidden = true;
+    terminalSetup.append(element('h2', 'home-terminal-setup__title', 'Connect Even Terminal'));
+    const steps = element('ol', 'home-terminal-setup__steps');
+    for (const step of [
+      'On your computer, use Node.js 22.19 or newer. Install Even Terminal, check its version, then start it.',
+      'In Even App, scan the Terminal pairing QR. Choose Hermes, OpenCode 2, or OpenClaw if it appears in the available agents.',
+      'Open Even Terminal in Even App for coding-agent sessions. Keep the computer running while you use it.',
+    ]) steps.append(element('li', '', step));
+    terminalSetup.append(steps);
+    terminalSetup.append(element('code', 'home-terminal-setup__command',
+      'npm install -g @evenrealities/even-terminal@0.20.1\neven-terminal --version\neven-terminal'));
+    terminalSetup.append(element('p', 'home-terminal-setup__note',
+      'Agent discovery checks local software, not model sign-in. Terminal sessions stay separate from Companion Ask. Pairing stays in Even App; CI Companion never asks for the Terminal token.'));
+    terminalButton.addEventListener('click', () => {
+      terminalSetup.hidden = !terminalSetup.hidden;
+      terminalButton.setAttribute('aria-expanded', String(!terminalSetup.hidden));
+      terminalButton.textContent = terminalSetup.hidden ? 'How to connect' : 'Hide setup';
+    });
+    this.el.append(terminalSetup);
     container.append(this.el);
   }
 

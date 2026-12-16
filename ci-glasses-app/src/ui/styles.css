@@ -374,6 +374,41 @@ body.ready #splash { animation: splash-out 380ms forwards; }
 .home-moment__state { color: var(--color-text-muted); text-align: right; font-size: 9px; }
 .home-moment__title { font-size: 17px; line-height: 1.2; font-weight: 600; margin: 22px 0 7px; }
 .home-moment__description { color: var(--color-text-soft); font-size: 11px; line-height: 1.45; }
+.home-moment__action {
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.home-terminal-setup {
+  flex-shrink: 0;
+  padding: 16px;
+  border: 1px solid var(--color-border-hi);
+  border-radius: 16px;
+  background: var(--color-surface);
+}
+.home-terminal-setup[hidden] { display: none; }
+.home-terminal-setup__title { font-size: 16px; font-weight: 600; }
+.home-terminal-setup__steps { margin: 12px 0 0 18px; color: var(--color-text-soft); font-size: 12px; }
+.home-terminal-setup__steps li + li { margin-top: 8px; }
+.home-terminal-setup__command {
+  display: block;
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.home-terminal-setup__note { margin-top: 12px; color: var(--color-text-muted); font-size: 11px; line-height: 1.45; }
 @media (max-width: 390px) {
   .home-moments { grid-template-columns: 1fr; }
   .home-moment { min-height: 140px; }
