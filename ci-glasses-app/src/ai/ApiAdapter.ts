@@ -29,6 +29,27 @@ const HUB_ROUTED_KINDS = new Set<BackendConfig['backendKind']>([
 /** HTTP statuses that mean "this server has no such endpoint". */
 const ENDPOINT_MISSING_STATUSES = new Set([404, 405, 501]);
 
+interface AgentHubCapabilities {
+  service: 'ci-glasses-agent-hub';
+  version: 1;
+  auth: 'portal' | 'static' | 'local';
+  kinds: BackendConfig['backendKind'][];
+  defaultRoute: BackendConfig['backendKind'] | null;
+  features: {
+    transcription: boolean;
+    memoryAugmentation: boolean;
+  };
+}
+
+interface ConnectionResult {
+  reachable: boolean;
+  supportsCompletions: boolean;
+  supportsResponses: boolean;
+  error?: string;
+  /** Present only after the bridge accepted the same bearer used for chat. */
+  hub?: AgentHubCapabilities;
+}
+
 export class ApiAdapter {
   private chatCompletions: ChatCompletions;
   private responsesApi: ResponsesApi;
@@ -200,12 +221,26 @@ export class ApiAdapter {
    * Test whether the configured backend is reachable.
    * Returns an object describing success/failure and which APIs are supported.
    */
-  async testConnection(): Promise<{
-    reachable: boolean;
-    supportsCompletions: boolean;
-    supportsResponses: boolean;
-    error?: string;
-  }> {
+  async testConnection(): Promise<ConnectionResult> {
+    // The agent-hub answers OPTIONS before authentication, so a preflight can
+    // say "reachable" even when every real chat request would be rejected.
+    // Its public health route identifies the service; then the capability
+    // route validates the actual bearer and selected target. Other OpenAI-
+    // compatible servers keep the existing endpoint probes below.
+    try {
+      const health = await fetch(`${this.config.baseUrl}/healthz`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (health.ok) {
+        const data = (await health.json()) as { service?: unknown };
+        if (data.service === 'ci-glasses-agent-hub') {
+          return this.testAgentHubConnection();
+        }
+      }
+    } catch {
+      // No agent-hub marker — try the generic OpenAI-compatible probes.
+    }
+
     let supportsCompletions = false;
     let supportsResponses = false;
     let error: string | undefined;
@@ -241,6 +276,83 @@ export class ApiAdapter {
       supportsCompletions,
       supportsResponses,
       error,
+    };
+  }
+
+  private async testAgentHubConnection(): Promise<ConnectionResult> {
+    let res: Response;
+    try {
+      res = await authedFetch(
+        this.tokenProvider,
+        this.config.apiKey,
+        (bearer) => fetch(`${this.config.baseUrl}/v1/capabilities`, {
+          headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+          signal: AbortSignal.timeout(5000),
+        })
+      );
+    } catch (e) {
+      return {
+        reachable: false,
+        supportsCompletions: false,
+        supportsResponses: false,
+        error: `Companion bridge check failed: ${e instanceof Error ? e.message : String(e)}`,
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        reachable: false,
+        supportsCompletions: false,
+        supportsResponses: false,
+        error: res.status === 401
+          ? 'Companion bridge rejected this sign-in or API key (HTTP 401).'
+          : `Companion bridge capability check failed (HTTP ${res.status}).`,
+      };
+    }
+
+    let hub: AgentHubCapabilities;
+    try {
+      hub = (await res.json()) as AgentHubCapabilities;
+      if (
+        hub.service !== 'ci-glasses-agent-hub' ||
+        hub.version !== 1 ||
+        !Array.isArray(hub.kinds) ||
+        (hub.defaultRoute !== null && typeof hub.defaultRoute !== 'string') ||
+        typeof hub.features?.transcription !== 'boolean' ||
+        typeof hub.features?.memoryAugmentation !== 'boolean'
+      ) throw new Error('invalid capability response');
+    } catch {
+      return {
+        reachable: false,
+        supportsCompletions: false,
+        supportsResponses: false,
+        error: 'Companion bridge returned invalid capabilities.',
+      };
+    }
+
+    const selectedKind = this.config.backendKind === 'auto'
+      ? hub.defaultRoute
+      : this.config.backendKind;
+    const blocked = selectedKind === null || !hub.kinds.includes(selectedKind);
+    const memoryBlocked = this.config.useMemory && !hub.features.memoryAugmentation;
+    const responsesOnly =
+      this.config.backendKind === 'openai' && this.config.apiMode === 'responses';
+    const error = blocked
+      ? selectedKind === null
+        ? 'No default route is available for this Companion bridge credential.'
+        : `${selectedKind} is unavailable for this Companion bridge credential.`
+      : memoryBlocked
+        ? 'Companion Memory is unavailable for this bridge credential.'
+        : responsesOnly
+          ? 'Companion bridge uses Chat Completions; change API Mode from Responses API.'
+          : undefined;
+
+    return {
+      reachable: !error,
+      supportsCompletions: true,
+      supportsResponses: false,
+      ...(error ? { error } : {}),
+      hub,
     };
   }
 

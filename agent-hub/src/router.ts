@@ -8,6 +8,7 @@
  *   POST /v1/audio/transcriptions      — Whisper-compatible STT proxy (stt.ts)
  *   POST /v1/sessions/:id/approve      — Approve/deny an outstanding prompt
  *   POST /v1/sessions/:id/cancel       — Cancel a session's in-flight turn
+ *   GET  /v1/capabilities              — Authenticated routes available to this principal
  *   GET  /healthz                      — Liveness
  */
 
@@ -154,6 +155,7 @@ function isServedPath(rawUrl: string): boolean {
   const path = rawUrl.split('?')[0] ?? '/';
   return (
     path === '/healthz' ||
+    path === '/v1/capabilities' ||
     path === '/v1/chat/completions' ||
     path.startsWith('/v1/chat/completions/stream') ||
     path === '/v1/audio/transcriptions' ||
@@ -207,7 +209,12 @@ export function makeRouter(deps: RouterDeps) {
     if (method === 'GET' && url === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
-        JSON.stringify({ ok: true, kind: defaultKind, kinds: [...registry.keys()] })
+        JSON.stringify({
+          ok: true,
+          service: 'ci-glasses-agent-hub',
+          kind: defaultKind,
+          kinds: [...registry.keys()],
+        })
       );
       return;
     }
@@ -216,6 +223,40 @@ export function makeRouter(deps: RouterDeps) {
     if (!auth) {
       res.writeHead(401, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'unauthorized' }));
+      return;
+    }
+
+    if (method === 'GET' && url === '/v1/capabilities') {
+      // Report only routes this credential may actually select. In particular,
+      // an owner-issued Portal token does not inherit the static token's CLI
+      // privileges. The virtual 'auto' kind uses defaultRoute for ordinary
+      // utterances; explicitly addressed intents still pass the router's
+      // per-kind check before any adapter runs.
+      const kinds = [...registry.keys()].filter((kind) =>
+        !auth.allowedKinds || auth.allowedKinds.has(kind)
+      );
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify({
+        service: 'ci-glasses-agent-hub',
+        version: 1,
+        auth: auth.principal.startsWith('portal:')
+          ? 'portal'
+          : auth.principal === 'static' ? 'static' : 'local',
+        kinds,
+        // An owner token may have no usable default even though the static
+        // token does. Do not advertise a route that would 403 on chat.
+        defaultRoute: kinds.includes(autoFallback(registry, defaultKind))
+          ? autoFallback(registry, defaultKind)
+          : null,
+        features: {
+          transcription: !!deps.config.sttUrl,
+          memoryAugmentation:
+            !!deps.config.ciServerUrl && kinds.includes('memory'),
+        },
+      }));
       return;
     }
 

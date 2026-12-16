@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ApiAdapter } from '../ApiAdapter.ts';
 import type { BackendConfig } from '../../config/Settings.ts';
+import type { TokenProvider } from '../../auth/TokenProvider.ts';
 
 const BASE_CONFIG: BackendConfig = {
   baseUrl: 'http://localhost:8080',
@@ -46,6 +47,86 @@ describe('ApiAdapter', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  describe('Test Connection against Companion bridge', () => {
+    const health = () => new Response(JSON.stringify({ service: 'ci-glasses-agent-hub' }), { status: 200 });
+    const capabilities = (overrides: Record<string, unknown> = {}) => new Response(JSON.stringify({
+      service: 'ci-glasses-agent-hub',
+      version: 1,
+      auth: 'portal',
+      kinds: ['openai', 'local-llm', 'memory'],
+      defaultRoute: 'local-llm',
+      features: { transcription: true, memoryAugmentation: true },
+      ...overrides,
+    }), { status: 200 });
+
+    it('checks the selected route using the same bearer as chat', async () => {
+      fetchMock.mockImplementation(async (url: string) =>
+        url.endsWith('/healthz') ? health() : capabilities());
+      const provider: TokenProvider = { getBearer: async () => 'owner-token' };
+      const adapter = new ApiAdapter({ ...BASE_CONFIG, backendKind: 'auto', useMemory: true }, provider);
+      const result = await adapter.testConnection();
+      expect(result.reachable).toBe(true);
+      expect(result.hub?.defaultRoute).toBe('local-llm');
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        'http://localhost:8080/healthz',
+        'http://localhost:8080/v1/capabilities',
+      ]);
+      expect((fetchMock.mock.calls[1]?.[1] as RequestInit | undefined)?.headers).toEqual({
+        Authorization: 'Bearer owner-token',
+      });
+    });
+
+    it('rejects a bad bearer even when the bridge would accept OPTIONS', async () => {
+      fetchMock.mockImplementation(async (url: string) =>
+        url.endsWith('/healthz') ? health() : new Response(null, { status: 401 }));
+      const result = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'auto' }).testConnection();
+      expect(result).toMatchObject({ reachable: false, error: expect.stringContaining('HTTP 401') });
+      expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit)?.method === 'OPTIONS')).toBe(false);
+    });
+
+    it('refreshes an expired Portal bearer once before reporting success', async () => {
+      const provider: TokenProvider = {
+        getBearer: vi.fn().mockResolvedValueOnce('expired').mockResolvedValueOnce('renewed'),
+        onUnauthorized: vi.fn().mockResolvedValue(true),
+      };
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/healthz')) return health();
+        return (init?.headers as Record<string, string>)?.Authorization === 'Bearer renewed'
+          ? capabilities()
+          : new Response(null, { status: 401 });
+      });
+      const result = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'openai' }, provider).testConnection();
+      expect(result.reachable).toBe(true);
+      expect(provider.onUnauthorized).toHaveBeenCalledOnce();
+      expect(fetchMock.mock.calls).toHaveLength(3);
+    });
+
+    it('reports denied route, missing Memory context, and no permitted default', async () => {
+      fetchMock.mockImplementation(async (url: string) => url.endsWith('/healthz')
+        ? health()
+        : capabilities({ kinds: ['openai'], features: { transcription: false, memoryAugmentation: false } }));
+      const denied = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'codex-cli' }).testConnection();
+      expect(denied).toMatchObject({ reachable: false, error: expect.stringContaining('codex-cli') });
+      const memory = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'openai', useMemory: true }).testConnection();
+      expect(memory).toMatchObject({ reachable: false, error: expect.stringContaining('Memory') });
+      fetchMock.mockImplementation(async (url: string) => url.endsWith('/healthz')
+        ? health()
+        : capabilities({ kinds: ['openai'], defaultRoute: null }));
+      const noDefault = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'auto' }).testConnection();
+      expect(noDefault).toMatchObject({ reachable: false, error: expect.stringContaining('No default route') });
+    });
+
+    it('keeps generic OpenAI-compatible endpoint probes when no bridge marker exists', async () => {
+      fetchMock.mockImplementation(async (url: string) => url.endsWith('/healthz')
+        ? new Response(null, { status: 404 })
+        : new Response(null, { status: 204 }));
+      const result = await new ApiAdapter(BASE_CONFIG).testConnection();
+      expect(result).toMatchObject({ reachable: true, supportsCompletions: true, supportsResponses: true });
+      expect(fetchMock.mock.calls.map(([, init]) => (init as RequestInit | undefined)?.method))
+        .toEqual([undefined, 'OPTIONS', 'OPTIONS']);
+    });
   });
 
   describe('auto mode — fallback to Chat Completions', () => {

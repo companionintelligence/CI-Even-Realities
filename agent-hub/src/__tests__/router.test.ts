@@ -76,7 +76,7 @@ describe('router', () => {
     await withServer(router, async (port) => {
       const r = await fetch(`http://localhost:${port}/healthz`);
       const body = await r.json();
-      expect(body).toMatchObject({ ok: true, kind: 'openai' });
+      expect(body).toMatchObject({ ok: true, service: 'ci-glasses-agent-hub', kind: 'openai' });
       expect(body.kinds).toContain('openai');
     });
   });
@@ -116,6 +116,7 @@ describe('router', () => {
 
     it.each([
       '/healthz',
+      '/v1/capabilities',
       '/v1/chat/completions',
       '/v1/chat/completions/stream?session=abc',
       '/v1/audio/transcriptions',
@@ -158,6 +159,45 @@ describe('router', () => {
         body: '{}',
       });
       expect(r.status).toBe(401);
+    });
+  });
+
+  it('reports only authenticated, configured capabilities without disclosing credentials', async () => {
+    const registry = new Map<BackendKind, Adapter>([
+      ['openai', new FakeAdapter()],
+      ['memory', {
+        kind: 'memory',
+        async *run() { yield { type: 'text', delta: 'memory' } as AgentEvent; },
+      }],
+    ]);
+    const router = makeRouter({
+      config: {
+        ...BASE_CFG,
+        authToken: 'static-secret',
+        sttUrl: 'http://whisper',
+        ciServerUrl: 'http://memory',
+      },
+      registry,
+      defaultKind: 'openai',
+    });
+    await withServer(router, async (port) => {
+      const endpoint = `http://localhost:${port}/v1/capabilities`;
+      expect((await fetch(endpoint)).status).toBe(401);
+      const r = await fetch(endpoint, {
+        headers: { Authorization: 'Bearer static-secret' },
+      });
+      expect(r.status).toBe(200);
+      expect(r.headers.get('cache-control')).toBe('no-store');
+      const body = await r.json();
+      expect(body).toEqual({
+        service: 'ci-glasses-agent-hub',
+        version: 1,
+        auth: 'static',
+        kinds: ['openai', 'memory'],
+        defaultRoute: 'openai',
+        features: { transcription: true, memoryAugmentation: true },
+      });
+      expect(JSON.stringify(body)).not.toContain('static-secret');
     });
   });
 
@@ -504,6 +544,10 @@ describe('router', () => {
     const registry = new Map<BackendKind, Adapter>([
       ['openai', new FakeAdapter()],
       ['codex-cli', codex],
+      ['memory', {
+        kind: 'memory',
+        async *run() { yield { type: 'text', delta: 'memory' } as AgentEvent; },
+      }],
     ]);
     const router = makeRouter({
       config: {
@@ -511,12 +555,32 @@ describe('router', () => {
         authToken: 'root-secret',
         portalOidcEnabled: true,
         portalAllowedKinds: ['openai'],
+        ciServerUrl: 'http://memory',
       },
       registry,
       defaultKind: 'openai',
       verifier,
     });
     await withServer(router, async (port) => {
+      const capabilities = (token?: string) => fetch(`http://localhost:${port}/v1/capabilities`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      expect((await capabilities()).status).toBe(401);
+      expect((await capabilities(intruder)).status).toBe(401);
+      expect((await capabilities(wrongClient)).status).toBe(401);
+      const ownerResponse = await capabilities(owner);
+      expect(ownerResponse.status).toBe(200);
+      const ownerCapabilities = await ownerResponse.json();
+      expect(ownerCapabilities).toMatchObject({
+        auth: 'portal',
+        kinds: ['openai'],
+        defaultRoute: 'openai',
+        features: { transcription: false, memoryAugmentation: false },
+      });
+      expect(JSON.stringify(ownerCapabilities)).not.toContain('owner-1');
+      expect(JSON.stringify(ownerCapabilities)).not.toContain(owner);
+      expect((await (await capabilities('root-secret')).json()).kinds)
+        .toEqual(['openai', 'codex-cli', 'memory']);
       const chat = (token: string, sessionId: string, metadata: Record<string, unknown> = {}) =>
         fetch(`http://localhost:${port}/v1/chat/completions`, {
           method: 'POST',
@@ -553,6 +617,24 @@ describe('router', () => {
           body: path.includes('/stream') ? undefined : '{}',
         })).status).toBe(403);
       }
+    });
+    const blockedDefaultRouter = makeRouter({
+      config: {
+        ...BASE_CFG,
+        authToken: 'root-secret',
+        portalOidcEnabled: true,
+        portalAllowedKinds: ['openai'],
+      },
+      registry,
+      defaultKind: 'codex-cli',
+      verifier,
+    });
+    await withServer(blockedDefaultRouter, async (port) => {
+      const endpoint = `http://localhost:${port}/v1/capabilities`;
+      const portal = await fetch(endpoint, { headers: { Authorization: `Bearer ${owner}` } });
+      expect((await portal.json()).defaultRoute).toBeNull();
+      const local = await fetch(endpoint, { headers: { Authorization: 'Bearer root-secret' } });
+      expect((await local.json()).defaultRoute).toBe('codex-cli');
     });
   });
 
