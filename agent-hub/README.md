@@ -118,7 +118,7 @@ gh workflow run publish-agent-hub.yml --repo companionintelligence/CI-Even-Reali
 
 After the reviewed Agent Hub auth changes are merged to `main`, dispatch with
 `-f publish=true`. That job alone receives `packages: write` and pushes an
-immutable `sha-<commit>` tag for amd64 and arm64. Its summary records the
+unique `sha-<commit>-run-<id>-<attempt>` tag for amd64 and arm64. Its summary records the
 digest. The job also checks that an anonymous client can inspect the GHCR
 manifest. GHCR container packages may be private when first created; if that
 check fails, set public visibility in the package settings or configure and

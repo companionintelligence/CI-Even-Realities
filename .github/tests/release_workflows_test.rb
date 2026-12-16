@@ -211,7 +211,15 @@ test 'publish-agent-hub: publishing is an explicit main-only dispatch' do
         "publish permissions: #{publish['permissions']}")
   check(wf.dig('jobs', 'check', 'permissions') == { 'contents' => 'read' },
         'test job can write packages')
+  strict = script('publish-agent-hub.yml', 'check', 'Require strict Portal-only startup contract')
+  check(strict.include?('PORTAL_OIDC_ONLY=true') && strict.include?('PORTAL_OIDC_ONLY requires'),
+        'tested image does not prove the strict Bridge auth contract')
   check(publish.dig('concurrency', 'cancel-in-progress') == false, 'a publish can be cancelled')
+  publish.fetch('steps').each do |step|
+    next unless step['uses']
+
+    check(step['uses'].match?(/@[0-9a-f]{40}\z/), "publish action is not pinned: #{step['uses']}")
+  end
   check(steps('publish-agent-hub.yml', 'publish').any? { |s| s['name'] == 'Record digest and verify anonymous pull' },
         'image visibility is unverified')
 end
