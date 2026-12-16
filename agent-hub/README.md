@@ -133,7 +133,7 @@ is augmented when `CI_SERVER_URL` is configured (and the selected target isn't `
 
 1. **Recall** — the last user message is POSTed to `${CI_SERVER_URL}${CI_SERVER_MEMORY_PATH}` (`x-api-key` auth); a non-empty memory block is prepended to the conversation as a system message (`Relevant memories about the user (from Companion Memory): …`).
 2. **Chat** — the selected adapter runs unchanged; every event streams through as-is.
-3. **Write-back** — once the stream completes with text (and no error event), the turn `{session_id, user, assistant, source: "ci-glasses"}` is POSTed fire-and-forget to `${CI_SERVER_URL}${CI_SERVER_TURN_PATH}`.
+3. **Write-back** — once the stream completes with text (and no error event), the turn `{sessionId, platform: "even-g2", messages: [{role: "user", content: ...}, {role: "assistant", content: ...}]}` is POSTed fire-and-forget to `${CI_SERVER_URL}${CI_SERVER_TURN_PATH}`. This matches Companion Memory's `/memory/turn` schema; the memory-scoped API key continues to determine the owner.
 
 Recall and write-back are strictly best-effort: a CI-Server failure logs a warning and never blocks or fails the chat.
 

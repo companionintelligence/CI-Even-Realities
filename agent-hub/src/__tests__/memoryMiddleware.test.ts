@@ -48,7 +48,7 @@ interface Upstream {
   recallStatus: number;
   recallBody: unknown;
   recalls: Array<{ body: Record<string, unknown>; apiKey: string | undefined }>;
-  turns: Array<{ body: Record<string, unknown>; apiKey: string | undefined }>;
+  turns: Array<{ body: Record<string, unknown>; apiKey: string | undefined; status: number }>;
   waitForTurn(): Promise<void>;
   close(): Promise<void>;
 }
@@ -79,9 +79,21 @@ async function startUpstream(): Promise<Upstream> {
           state.recallStatus === 200 ? JSON.stringify(state.recallBody) : 'boom'
         );
       } else if (req.url === '/memory/turn') {
-        state.turns.push({ body, apiKey });
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end('{"ok":true}');
+        // Companion-Memory main's turnSchema requires nonempty messages with
+        // role/content, and accepts optional camelCase sessionId and platform. An old
+        // {session_id,user,assistant,source} request must fail this fixture.
+        const messages = body['messages'];
+        const valid = Array.isArray(messages) && messages.length > 0 &&
+          messages.every((m) => m && typeof m === 'object' &&
+            ['user', 'assistant', 'system'].includes(m.role) &&
+            typeof m.content === 'string') &&
+          (body['sessionId'] === undefined || typeof body['sessionId'] === 'string') &&
+          (body['platform'] === undefined ||
+            (typeof body['platform'] === 'string' && body['platform'].length <= 100));
+        const status = valid ? 201 : 400;
+        state.turns.push({ body, apiKey, status });
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(valid ? '{"created":2,"skipped":0}' : '{"error":"bad_request"}');
         notifyTurn?.();
       } else {
         res.writeHead(404);
@@ -180,6 +192,17 @@ describe('withMemoryAugment', () => {
     await up.close();
   });
 
+  it('rejects the legacy write-back shape at the Memory contract boundary', async () => {
+    const res = await fetch(`${up.url}/memory/turn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': 'mk-2' },
+      body: JSON.stringify({
+        session_id: 'sess-mem', user: 'question', assistant: 'answer', source: 'ci-glasses',
+      }),
+    });
+    expect(res.status).toBe(400);
+  });
+
   it('prepends the recalled block as a system message without mutating the caller', async () => {
     const inner = new EchoAdapter();
     const wrapped = withMemoryAugment(inner, { baseUrl: up.url, apiKey: 'mk-1' });
@@ -268,11 +291,14 @@ describe('withMemoryAugment', () => {
     await up.waitForTurn();
 
     expect(up.turns[0]!.apiKey).toBe('mk-2');
+    expect(up.turns[0]!.status).toBe(201);
     expect(up.turns[0]!.body).toEqual({
-      session_id: 'sess-mem',
-      user: 'what do I drink',
-      assistant: 'hi there',
-      source: 'ci-glasses',
+      sessionId: 'sess-mem',
+      platform: 'even-g2',
+      messages: [
+        { role: 'user', content: 'what do I drink' },
+        { role: 'assistant', content: 'hi there' },
+      ],
     });
   });
 
@@ -385,10 +411,14 @@ describe('router memory augmentation', () => {
         // …and the finished turn flowed back under the request's session id.
         await up.waitForTurn();
         expect(up.turns[0]!.body).toMatchObject({
-          session_id: 's-int',
-          assistant: 'hi there',
-          source: 'ci-glasses',
+          sessionId: 's-int',
+          platform: 'even-g2',
+          messages: [
+            { role: 'user', content: 'what do I drink' },
+            { role: 'assistant', content: 'hi there' },
+          ],
         });
+        expect(up.turns[0]!.status).toBe(201);
       });
     } finally {
       await up.close();
