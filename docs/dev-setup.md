@@ -23,9 +23,9 @@ Complete guide for setting up a local development environment for `ci-even-reali
 
 | Requirement | Minimum version | Notes |
 |---|---|---|
-| Node.js | 18 LTS | Also installs `npm` |
-| npm | 9+ | Bundled with Node 18 |
-| Even Hub CLI | 0.1.13 (the locked version) | Packing the `.ehpk`, login, QR dev mode |
+| Node.js | 20.19+ | Also installs `npm`; matches hosted CI |
+| npm | 10+ | Bundled with Node 20 |
+| Even Hub CLI | 0.3.1 (the locked version) | Packing the `.ehpk`, login, upload, beta assignment, QR dev mode |
 | Even Hub Simulator | latest | Local UI testing without glasses |
 | Even Hub mobile app | latest | Pairing with physical G2 / R1 hardware |
 | Even G2 / R1 glasses | — | Optional for most dev work |
@@ -39,8 +39,8 @@ Download and install from [nodejs.org](https://nodejs.org/). Choose the **LTS** 
 Verify:
 
 ```bash
-node --version   # e.g. v20.12.0
-npm --version    # e.g. 10.5.0
+node --version   # e.g. v20.19.0
+npm --version    # e.g. 10.8.2
 ```
 
 ---
@@ -51,10 +51,9 @@ npm --version    # e.g. 10.5.0
 > **Windows**: omit `sudo`.
 
 ```bash
-# Even Hub CLI (`evenhub`) — login, pack and QR dev mode. Pinned to 0.1.13, the
-# version ci-glasses-app locks, which cannot upload an app. Releases from 0.2.0
-# add `create` and `upload`; this runbook has not been tried with them.
-sudo npm install -g @evenrealities/evenhub-cli@0.1.13
+# Even Hub CLI (`evenhub`) — login, pack, upload and QR dev mode. The project
+# locks the same release; use npm scripts for packaging.
+sudo npm install -g @evenrealities/evenhub-cli@0.3.1
 
 # Even Hub Simulator — desktop simulator for the Even Hub mobile app
 sudo npm install -g @evenrealities/evenhub-simulator
@@ -85,10 +84,10 @@ This installs:
 
 | Package | Version | Role |
 |---|---|---|
-| `@evenrealities/even_hub_sdk` | `^0.0.7` | Even Hub bridge, display, event APIs |
-| `typescript` | `^5.4.0` | TypeScript compiler |
-| `vite` | `^5.2.0` | Dev server + production bundler |
-| `@types/node` | `^20.0.0` | Node type definitions for Vite config |
+| `@evenrealities/even_hub_sdk` | `^0.0.16` | Even Hub bridge, display, event APIs |
+| `typescript` | `^5.9.3` | TypeScript compiler |
+| `vite` | `^8.0.14` | Dev server + production bundler |
+| `@types/node` | `^25.9.1` | Node type definitions for Vite config |
 
 ---
 
@@ -165,13 +164,13 @@ TypeScript is configured with strict mode + `noUnusedLocals` + `noUnusedParamete
 
 ### Publish to Even Hub portal
 
-The locked CLI (0.1.13) has no upload or publish command. Build the package, then upload it by hand:
+The locked CLI (0.3.1) can upload a package and assign a beta build. Build the package first:
 
 ```bash
 npm run pack:ehpk   # requires the verified Bridge HTTPS origin in app.json
 ```
 
-Upload `ci-companion.ehpk` (not `dist/`) in the [Even Hub developer console](https://hub.evenrealities.com/hub) (needs an Even Realities developer login). [`PUBLISHING.md`](../PUBLISHING.md) is the full runbook.
+Upload `ci-companion.ehpk` (not `dist/`) with the CLI or in the [Even Hub developer console](https://hub.evenrealities.com/hub) (needs an Even Realities developer login). [`PUBLISHING.md`](../PUBLISHING.md) is the full runbook.
 
 ---
 

@@ -160,8 +160,8 @@ See [`docs/architecture.md`](docs/architecture.md) for the full deep-dive. The h
 
 | Tool | Install command |
 |---|---|
-| Node.js ≥ 18 | [nodejs.org](https://nodejs.org/) |
-| Even Hub CLI (the locked version) | `sudo npm install -g @evenrealities/evenhub-cli@0.1.13` |
+| Node.js ≥ 20.19 | [nodejs.org](https://nodejs.org/) |
+| Even Hub CLI (the locked version) | `sudo npm install -g @evenrealities/evenhub-cli@0.3.1` |
 | Even Hub Simulator | `sudo npm install -g @evenrealities/evenhub-simulator` |
 | Vite (global, optional) | `sudo npm install -g vite@latest` |
 
@@ -225,8 +225,8 @@ npm run pack:ehpk   # requires the verified Bridge HTTPS origin in app.json
 
 This command stops without a package until the Bridge origin is declared.
 Keep the verified package local until the phone/G2 beta gates pass.
-The locked packer (0.1.13) has no upload command; Even Hub CLI 0.3.1 supports
-private upload and beta assignment, while public review remains in the portal.
+The locked CLI 0.3.1 supports private upload and beta assignment, while public
+review remains in the portal. Packaging pins the SDK floor with `--sdk-ver`.
 [`PUBLISHING.md`](PUBLISHING.md) is the runbook.
 
 GitHub can build the same file: `ci.yml` uploads it as a workflow artifact, and
