@@ -4,10 +4,13 @@ End-to-end guide for packaging `ci-glasses-app`, testing a beta on G2, and submi
 
 **0.5.4 release gate:** `ci-glasses-app/app.json` currently lists only the
 verified CI-Portal HTTPS origin. [Even Hub's networking guide](https://hub.evenrealities.com/docs/build/networking#declaring-the-whitelist)
-requires full origins and says wildcards are unsupported. The verified,
-phone-reachable HTTPS Agent Hub origin is still missing, so the release
-workflow refuses to attach a new draft asset. Add that exact origin only after
-its authenticated chat, transcription, and CORS paths are verified; then test
+requires full origins and says wildcards are unsupported. A phone-reachable
+HTTPS Agent Hub origin is still missing, so the release workflow refuses to
+attach a new draft asset. Its check establishes only that a second full HTTPS
+origin is present; it cannot verify who owns or serves it. Add the exact
+origin only after the separate authenticated service and CORS preflight in
+[Agent Hub PR #69](https://github.com/companionintelligence/CI-Even-Realities/pull/69)
+and a phone-network check; then test
 the packaged beta on a phone and G2 before portal upload or review. Arbitrary
 user-entered backend origins require a supported fixed relay or a package
 built for those exact origins.
@@ -222,7 +225,7 @@ git push --tags
 - [ ] `app.json` version bumped (semver) — currently `0.5.4`
 - [ ] Backend URL field in Settings defaults to a phone-reachable origin (today: `http://localhost:8080` points at the phone, not a host on its LAN)
 - [ ] Add the verified phone-reachable Agent Hub HTTPS origin beside `https://hub.ci.computer` in `permissions.network.whitelist`; verify egress and CORS on a packaged phone build
-- [ ] "Sign in with Companion Intelligence" (CI-Portal OIDC) reaches the configured issuer; signed-out API-key mode still works
+- [ ] "Sign in with Companion Intelligence" (CI-Portal OIDC) reaches the packaged Portal issuer and authenticates the owner to the Bridge; the catalog Bridge runs in Portal-only mode, so signed-out/static API-key requests must fail
 - [ ] CI-Hub quick-connect fills a valid Ollama/Hermes/OpenClaw backend from a Hub base URL
 - [ ] Manually smoke-tested in the Even Hub simulator against at least one live backend (recommend Ollama)
 - [x] Recapture phone screenshots `01`, `03`, and `06` from the 0.5.4 production Vite build in the simulator; compare HUD frames `02`, `04`, and `05` against fresh simulator captures
@@ -251,7 +254,7 @@ The portal validates `app.json` against a fixed schema. The current file is:
   "permissions": [
     { "name": "g2-microphone", "desc": "Capture voice queries from the G2 glasses for STT." },
     { "name": "phone-microphone", "desc": "Capture voice queries when you tap the phone microphone button." },
-    { "name": "network", "desc": "Sign in with Companion Intelligence. Chat and voice require an approved Agent Hub origin in the package.", "whitelist": ["https://hub.ci.computer"] }
+    { "name": "network", "desc": "Sign in with Companion Intelligence. Chat and voice require a separately declared Agent Hub origin in the package.", "whitelist": ["https://hub.ci.computer"] }
   ],
   "supported_languages": ["en"]
 }
@@ -291,8 +294,10 @@ replacing the static API key. Tokens persist through device-backed bridge storag
 - Issuer / client id / scope are configurable (Account → Advanced). Defaults:
   issuer `https://hub.ci.computer/api/auth`, client `ci-even`, scope
   `openid email profile offline_access`.
-- API-key mode still works; a fresh install defaults to it, so nothing breaks for
-  users who don't sign in.
+- API-key mode remains in the general client for standalone development, but
+  the packaged private-beta catalog Bridge is Portal owner bearer only. The
+  client currently defaults to API-key mode on a fresh install, so sign in
+  before testing the Bridge; that default still needs a beta UX review.
 - The companion `agent-hub` can verify these tokens (`PORTAL_OIDC_ENABLED=true`) —
   see `agent-hub/README.md`.
 
@@ -452,5 +457,6 @@ The portal keeps previous versions; revert in the dashboard. There is no CLI rol
 ## What we explicitly do **not** ship through the portal
 
 - `agent-hub/` — Node service users run themselves. Published as source on GitHub.
-- Backend secrets — never bundled. Users configure their own API keys in Settings (persisted to device-local storage).
+- Backend secrets — never bundled. The packaged private-beta Bridge uses a
+  Portal owner bearer; API-key mode remains a standalone development path.
 - Telemetry — none. The app does not phone home.

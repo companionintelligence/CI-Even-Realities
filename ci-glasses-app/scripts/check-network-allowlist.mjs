@@ -33,7 +33,7 @@ export function checkNetworkAllowlist(manifest, requireBridge = false) {
     errors.push(`The CI-Portal sign-in origin ${PORTAL_ORIGIN} is missing.`);
   }
   if (requireBridge && !whitelist.some((origin) => origin !== PORTAL_ORIGIN)) {
-    errors.push('Release packaging requires an approved HTTPS Agent Hub origin in app.json; verify phone reachability separately.');
+    errors.push('Release packaging requires a second full HTTPS origin in app.json for Agent Hub. This check does not verify its service, ownership, or phone reachability.');
   }
   return errors;
 }

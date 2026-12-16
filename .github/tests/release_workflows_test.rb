@@ -234,7 +234,7 @@ test 'release-ehpk: attaching is opt-in' do
   check(job['permissions'] == { 'contents' => 'write' }, "permissions: #{job['permissions']}")
 end
 
-test 'release-ehpk: requires a verified bridge origin before packing' do
+test 'release-ehpk: requires second HTTPS origin syntax before packing' do
   pack_steps = steps('release-ehpk.yml', 'pack')
   gate = pack_steps.index { |step| step['name'] == 'Require packaged network destinations' }
   build = pack_steps.index { |step| step['name'] == 'Pack .ehpk' }

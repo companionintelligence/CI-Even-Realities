@@ -211,7 +211,7 @@ origin before beta packaging. `localhost` on the phone is the phone itself.
 | Field | Default | Description |
 |---|---|---|
 | Backend URL | `http://localhost:8080` | Development placeholder; replace with a phone-reachable, packaged-allowlisted Agent Hub origin |
-| API Key | `ci-local-key` | Bearer token (ignored once you sign in with OIDC) |
+| API Key | `ci-local-key` | Standalone development only; the packaged private-beta Bridge requires the Portal owner bearer |
 | Model | `ci-companion` | Model name forwarded to the backend |
 | API Mode | `auto` | `auto` probes the server; or force `completions` / `responses` |
 | Speech-to-text | Whisper-compatible backend | G2 touchbar records from glasses; phone button records from phone; both POST to `/v1/audio/transcriptions` |

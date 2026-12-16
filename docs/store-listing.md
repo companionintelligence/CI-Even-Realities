@@ -33,7 +33,8 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 >
 > **Sign in with Companion Intelligence.** Authenticate once against your
 > CI-Portal identity (OpenID Connect) — no API keys to paste, and your session
-> refreshes itself. Prefer to bring your own key? API-key mode still works.
+> refreshes itself. This packaged Bridge accepts the signed-in owner's Portal
+> bearer; standalone development can use a separately configured static key.
 >
 > **CI-Hub connection.** When your installed build includes your Hub's HTTPS
 > origin, pick Ollama, Hermes, or OpenClaw to fill in the backend kind and model.
@@ -42,9 +43,9 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 > local LLMs, Hermes, OpenClaw, Claude Code, and Codex CLI. Direct arbitrary
 > backend URLs are outside this packaged private beta.
 >
-> Your prompts go to the backend you configure; optional Companion Memory also
-> sends conversation content to the Memory service connected to that backend.
-> Sign-in goes to the issuer you set. Source-available (PolyForm Noncommercial);
+> Your prompts go to the packaged Agent Hub origin; optional Companion Memory
+> sends conversation content to the Memory service connected to that Hub.
+> Sign-in uses CI-Portal in this build. Source-available (PolyForm Noncommercial);
 > the glasses app includes no analytics or telemetry client.
 
 ## Permissions (user-visible justifications)
@@ -58,8 +59,11 @@ release. See [`../PUBLISHING.md`](../PUBLISHING.md) for the upload workflow.
 **Release gate:** this copy is prepared for the portal, but 0.5.4 is not ready
 for upload. Its current manifest includes only the CI-Portal origin.
 [Even Hub requires full origins and does not support wildcards](https://hub.evenrealities.com/docs/build/networking#declaring-the-whitelist).
-Add the verified phone-reachable Agent Hub HTTPS origin, then verify sign-in,
-transcription, chat, and CORS on a packaged phone and G2. Confirm the network
+After separately verifying a phone-reachable Agent Hub HTTPS origin, add it to
+the manifest, then verify sign-in, transcription, chat, and CORS on a packaged
+phone and G2. The release script checks origin syntax and presence only; the
+[Agent Hub preflight in PR #69](https://github.com/companionintelligence/CI-Even-Realities/pull/69)
+checks the service/auth contract. Confirm the network
 justification matches the final packaged destinations before submitting.
 The implementation gate is tracked in [CI-Engineering #564](https://github.com/companionintelligence/CI-Engineering/issues/564).
 
