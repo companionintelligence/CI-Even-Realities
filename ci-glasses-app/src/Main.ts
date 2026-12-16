@@ -69,7 +69,7 @@ function answerContext(kind: BackendKind): string {
     memory: 'MEMORY',
     auto: 'AUTO ROUTE',
   };
-  return `ANSWER / TARGET ${target[kind]}`;
+  return `Target · ${target[kind]}`;
 }
 
 async function main(): Promise<void> {
@@ -186,9 +186,6 @@ async function main(): Promise<void> {
 
   // ── Root layout ───────────────────────────────────────────────────────────
   const root = document.getElementById('app')!;
-  // Hide the inline splash as soon as the first paint is ready.
-  // The CSS animation fades it out and pulls it out of the flow.
-  requestAnimationFrame(() => document.body.classList.add('ready'));
 
   // Status bar
   const statusBar = new StatusBar(root);
@@ -330,6 +327,9 @@ async function main(): Promise<void> {
   if (screen === 'settings') showSettings();
   else if (screen === 'ask' || screen === 'prompt' || screen === 'stream') showChat();
 
+  // Even can start the WebView offscreen, where animations are paused.
+  document.getElementById('splash')?.remove();
+
   // Update model display in status bar
   statusBar.setModel(settings.get().model);
 
@@ -374,11 +374,8 @@ async function main(): Promise<void> {
     phoneMic = new MicCapture(bridge, AudioInputSource.Phone);
 
     renderer = new GlassesRenderer(bridge);
-    await renderer.init();
-
-    const readyStatus = 'CI Companion ready';
-    await renderer.showStatus(readyStatus, 'READY / ASK');
-    chatView.updateGlassesPreview(readyStatus, 'READY / ASK');
+    if (!await renderer.init({ ready: true })) throw new Error('G2 display unavailable');
+    chatView.updateGlassesPreview('Hold to ask', '');
 
     // `?screen=prompt` — render a synthetic permission_prompt card so the
     // simulator can capture portal screenshots. Disabled in production by
@@ -537,8 +534,8 @@ async function main(): Promise<void> {
       statusBar.setStatus('recording');
       chatView.setMicState('recording');
       await safeHud(() => showHudStatus(
-        source === 'phone' ? '🎙 Listening on phone...' : '🎙 Listening on G2...',
-        source === 'phone' ? 'LISTENING / PHONE' : 'LISTENING / G2',
+        source === 'phone' ? 'Listening on phone…' : 'Listening on G2…',
+        '',
         capture.binding
       ));
     } catch (e) {
@@ -558,7 +555,7 @@ async function main(): Promise<void> {
     statusBar.setStatus('processing');
     chatView.setMicState('idle');
     chatView.setProcessingState(true);
-    await safeHud(() => showHudStatus('⏳ Transcribing...', 'TRANSCRIBING', capture.binding));
+    await safeHud(() => showHudStatus('Transcribing…', '', capture.binding));
 
     let userText = '';
     try {
@@ -575,7 +572,7 @@ async function main(): Promise<void> {
     } catch (e) {
       if (!isTurnBindingCurrent(capture.binding, settings, tokenProvider)) return;
       console.error('STT failed:', e);
-      await safeHud(() => showHudStatus('❌ Transcription failed', 'STT / ERROR', capture.binding));
+      await safeHud(() => showHudStatus('Transcription failed', '', capture.binding));
       statusBar.setStatus('connected');
       chatView.setProcessingState(false);
       return;
@@ -584,7 +581,7 @@ async function main(): Promise<void> {
     }
 
     if (!userText.trim()) {
-      await safeHud(() => showHudStatus('(no speech detected)', 'STT / NO SPEECH', capture.binding));
+      await safeHud(() => showHudStatus('No speech detected', '', capture.binding));
       if (!isTurnBindingCurrent(capture.binding, settings, tokenProvider)) return;
       statusBar.setStatus('connected');
       chatView.setProcessingState(false);
@@ -628,7 +625,7 @@ async function main(): Promise<void> {
     statusBar.setStatus('thinking');
     activePrompt = null;
     try {
-      await showHudStatus('🤔 Thinking...', 'THINKING', binding);
+      await showHudStatus('Thinking…', '', binding);
     } catch (e) {
       console.error('Failed to update glasses thinking status:', e);
     }
@@ -711,7 +708,7 @@ async function main(): Promise<void> {
           await flushGlasses();
         } else if (evt.type === 'agent_status') {
           const label = evt.label ?? evt.kind;
-          await safeHud(() => showHudStatus(`⏳ ${label}`, `AGENT / ${evt.kind.toUpperCase()}`, binding));
+          await safeHud(() => showHudStatus(label, evt.kind.toUpperCase(), binding));
           assertTurnBindingCurrent(binding, settings, tokenProvider);
           statusBar.setStatus(
             evt.kind === 'thinking' || evt.kind === 'awaiting_input'
@@ -778,7 +775,7 @@ async function main(): Promise<void> {
       const errMsg = e instanceof Error ? e.message : String(e);
       console.error('AI request failed:', e);
       chatView.updateLastAssistantMessage(`❌ Error: ${errMsg}`);
-      await safeHud(() => showHudStatus(`❌ ${errMsg.slice(0, 60)}`, 'REQUEST / ERROR', binding));
+      await safeHud(() => showHudStatus(errMsg.slice(0, 60), 'ERROR', binding));
     } finally {
       if (activeTurnMarker === turnMarker) activeTurnMarker = null;
       if (activeAiBinding === binding) {
