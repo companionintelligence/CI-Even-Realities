@@ -9,6 +9,9 @@ import type { Settings, BackendConfig } from '../config/Settings.ts';
 import type { ApiAdapter } from '../ai/ApiAdapter.ts';
 import { hubPresets, type HubService } from '../config/HubPresets.ts';
 
+const STAGING_OIDC_ISSUER = 'https://hub.companionintel.com/api/auth';
+const STAGING_DISCOVERY_URL = `${STAGING_OIDC_ISSUER}/.well-known/openid-configuration`;
+
 /**
  * Bridge to the OIDC session, implemented by Main.ts. Kept as a narrow
  * interface so SettingsView stays testable and the auth machinery is optional
@@ -395,7 +398,88 @@ export class SettingsView {
     );
     section.appendChild(adv);
 
+    if (cfg.oidcIssuer === STAGING_OIDC_ISSUER) {
+      section.appendChild(this.makeStagingAuthDiagnostics());
+    }
+
     return section;
+  }
+
+  /** Read-only package-origin and discovery check for the staging beta. */
+  private makeStagingAuthDiagnostics(): HTMLElement {
+    const details = document.createElement('details');
+    details.className = 'settings-details';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Staging sign-in diagnostics';
+    details.appendChild(summary);
+
+    // These location fields cannot contain the page's query or fragment, which
+    // may hold a one-time authorization code after the OIDC redirect.
+    const origin = document.createElement('div');
+    origin.className = 'settings-diagnostic';
+    origin.textContent = [
+      `WebView origin: ${location.origin}`,
+      `Scheme: ${location.protocol.replace(/:$/, '')}`,
+      `Host: ${location.hostname || '(none)'}`,
+      `Port: ${location.port || '(default or none)'}`,
+    ].join('\n');
+    details.appendChild(origin);
+
+    const row = document.createElement('div');
+    row.className = 'settings-row';
+    const hint = document.createElement('div');
+    hint.className = 'settings-row__hint';
+    hint.textContent = 'Checks staging OIDC discovery without account credentials.';
+    row.appendChild(hint);
+
+    const button = document.createElement('button');
+    button.className = 'btn btn--secondary';
+    button.textContent = 'Check OIDC discovery';
+    const result = document.createElement('div');
+    result.className = 'settings-row__hint';
+    button.addEventListener('click', async () => {
+      // The advanced issuer field can change while this panel stays mounted.
+      if (this.settings.get().oidcIssuer !== STAGING_OIDC_ISSUER) {
+        result.textContent = 'Staging issuer is no longer selected.';
+        return;
+      }
+      button.disabled = true;
+      result.textContent = 'Checking…';
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const response = await fetch(STAGING_DISCOVERY_URL, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          credentials: 'omit',
+          redirect: 'error',
+          referrerPolicy: 'no-referrer',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          result.textContent = `Discovery returned HTTP ${response.status}.`;
+        } else {
+          const metadata: unknown = await response.json();
+          const endpoints = metadata && typeof metadata === 'object'
+            ? metadata as Record<string, unknown>
+            : {};
+          result.textContent = typeof endpoints.authorization_endpoint === 'string' &&
+            typeof endpoints.token_endpoint === 'string'
+            ? 'OIDC discovery reachable.'
+            : 'Discovery response is missing OIDC endpoints.';
+        }
+      } catch {
+        result.textContent = 'Discovery blocked or unreachable (network or CORS).';
+      } finally {
+        clearTimeout(timeout);
+        button.disabled = false;
+      }
+    });
+    row.appendChild(button);
+    row.appendChild(result);
+    details.appendChild(row);
+    return details;
   }
 
   /**

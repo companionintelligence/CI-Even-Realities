@@ -853,6 +853,13 @@ body.ready #splash { animation: splash-out 380ms forwards; }
   padding: 4px 0;
 }
 .settings-details[open] > summary { color: var(--color-text); }
+.settings-diagnostic {
+  padding: 10px 0 2px;
+  color: var(--color-text-muted);
+  font: 11.5px/1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
 
 /* Glasses preview */
 .glasses-preview-wrapper { padding: 0 var(--pad-page) 8px; }
