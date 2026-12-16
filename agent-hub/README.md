@@ -107,6 +107,25 @@ docker run -p 8787:8787 \
 
 The image compiles `src/` → `dist/` in a build stage and runs `node dist/server.js` on `node:22-alpine` with production deps only (no `tsx`). It sets `HUB_PORT=8787` and `HUB_BIND=0.0.0.0` (containers must bind beyond loopback; auth still gates every request) and carries a `/healthz` Docker `HEALTHCHECK`.
 
+### Build and publish the Bridge image
+
+The manual [image workflow](../.github/workflows/publish-agent-hub.yml) tests,
+typechecks, and builds the Dockerfile with no registry write by default:
+
+```bash
+gh workflow run publish-agent-hub.yml --repo companionintelligence/CI-Even-Realities --ref main
+```
+
+After the reviewed Agent Hub auth changes are merged to `main`, dispatch with
+`-f publish=true`. That job alone receives `packages: write` and pushes an
+unique `sha-<commit>-run-<id>-<attempt>` tag for amd64 and arm64. Its summary records the
+digest. The job also checks that an anonymous client can inspect the GHCR
+manifest. GHCR container packages may be private when first created; if that
+check fails, set public visibility in the package settings or configure and
+verify a Hub pull credential. Keep the Marketplace listing quarantined until
+the exact digest is pinned and an installed Hub can pull it. Publishing an
+image does not establish an owner-gated Public web route or a working G2 beta.
+
 ---
 
 ## Adapters
