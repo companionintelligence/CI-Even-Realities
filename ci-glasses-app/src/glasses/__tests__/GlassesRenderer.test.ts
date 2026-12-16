@@ -22,6 +22,102 @@ function makeFakeBridge() {
 }
 
 describe('input capture', () => {
+  it('updates the reset context after a startup page finishes during a session change', async () => {
+    const { bridge, createStartUpPageContainer, textContainerUpgrade } = makeFakeBridge();
+    let releaseStartup!: (result: StartUpPageCreateResult) => void;
+    const startup = new Promise<StartUpPageCreateResult>((resolve) => { releaseStartup = resolve; });
+    createStartUpPageContainer.mockImplementation(async () => startup);
+    const renderer = new GlassesRenderer(bridge);
+    const old = renderer.displayText('private old body', 'ANSWER / OLD');
+    await vi.waitFor(() => expect(createStartUpPageContainer).toHaveBeenCalledOnce());
+    const reset = renderer.resetSession();
+    releaseStartup(StartUpPageCreateResult.success);
+    await Promise.all([old, reset]);
+    expect(textContainerUpgrade.mock.calls.map(([upgrade]) => [upgrade.containerName, upgrade.content]))
+      .toEqual([['context', 'SESSION / RESET'], ['main', 'Session changed']]);
+  });
+
+  it('does not dispatch an old owner body after reset during an unresolved context update', async () => {
+    const { bridge, textContainerUpgrade, rebuildPageContainer } = makeFakeBridge();
+    let releaseContext!: (ok: boolean) => void;
+    const oldContext = new Promise<boolean>((resolve) => { releaseContext = resolve; });
+    textContainerUpgrade.mockImplementation(async (upgrade: TextContainerUpgrade) => {
+      if (upgrade.containerName === 'context' && upgrade.content === 'ANSWER / OLD') return oldContext;
+      return true;
+    });
+    const renderer = new GlassesRenderer(bridge);
+    await renderer.init();
+    const first = renderer.displayText('private old body', 'ANSWER / OLD');
+    await vi.waitFor(() => expect(textContainerUpgrade.mock.calls.some(([u]) => u.content === 'ANSWER / OLD')).toBe(true));
+    const queued = renderer.displayText('private queued body', 'ANSWER / OLD');
+    const reset = renderer.resetSession();
+    expect(renderer.pageCount).toBe(0);
+    releaseContext(true);
+    await Promise.all([first, queued, reset]);
+    const bodies = textContainerUpgrade.mock.calls
+      .map(([upgrade]) => upgrade)
+      .filter((upgrade) => upgrade.containerName === 'main')
+      .map((upgrade) => upgrade.content);
+    expect(bodies).toEqual(['Session changed']);
+    expect(rebuildPageContainer).not.toHaveBeenCalled();
+  });
+
+  it('cancels an old retry before another body or rebuild is dispatched', async () => {
+    const { bridge, textContainerUpgrade, rebuildPageContainer } = makeFakeBridge();
+    textContainerUpgrade.mockImplementation(async (upgrade: TextContainerUpgrade) =>
+      upgrade.containerName !== 'main' || upgrade.content !== 'private old body');
+    rebuildPageContainer.mockImplementation(async (page: RebuildPageContainer) =>
+      !page.textObject?.some((part) => part.content === 'private old body'));
+    const renderer = new GlassesRenderer(bridge);
+    await renderer.init();
+    const old = renderer.displayText('private old body', 'ANSWER / OLD');
+    await vi.waitFor(() => expect(rebuildPageContainer).toHaveBeenCalledOnce());
+    const reset = renderer.resetSession();
+    await Promise.all([old, reset]);
+    const oldBodyWrites = textContainerUpgrade.mock.calls
+      .filter(([upgrade]) => upgrade.containerName === 'main' && upgrade.content === 'private old body');
+    expect(oldBodyWrites).toHaveLength(1);
+    expect(rebuildPageContainer).toHaveBeenCalledOnce();
+    expect(textContainerUpgrade.mock.calls[textContainerUpgrade.mock.calls.length - 1]?.[0])
+      .toMatchObject({ containerName: 'main', content: 'Session changed' });
+  });
+  it('forgets old paginated answers when the session resets so ring scroll cannot replay them', async () => {
+    const { bridge, textContainerUpgrade } = makeFakeBridge();
+    const renderer = new GlassesRenderer(bridge);
+    await renderer.displayText('private old answer '.repeat(120));
+    expect(renderer.pageCount).toBeGreaterThan(1);
+    await renderer.resetSession();
+    expect(renderer.pageCount).toBe(0);
+    expect(renderer.pageIndex).toBe(0);
+    const writesAfterReset = textContainerUpgrade.mock.calls.length;
+    await renderer.nextPage();
+    await renderer.prevPage();
+    expect(textContainerUpgrade).toHaveBeenCalledTimes(writesAfterReset);
+    expect(textContainerUpgrade.mock.calls[textContainerUpgrade.mock.calls.length - 1]?.[0]).toMatchObject({
+      containerName: 'main', content: 'Session changed',
+    });
+  });
+  it('writes a session reset after an in-flight old answer, preserving reset as the final HUD card', async () => {
+    const { bridge, textContainerUpgrade } = makeFakeBridge();
+    let releaseOld!: (ok: boolean) => void;
+    const oldWrite = new Promise<boolean>((resolve) => { releaseOld = resolve; });
+    textContainerUpgrade.mockImplementation(async (upgrade: TextContainerUpgrade) => {
+      if (upgrade.containerName === 'main' && upgrade.content === 'private old answer') return oldWrite;
+      return true;
+    });
+    const renderer = new GlassesRenderer(bridge);
+    await renderer.init();
+    const old = renderer.displayText('private old answer', 'ANSWER / OLD');
+    await vi.waitFor(() => expect(textContainerUpgrade.mock.calls.some(([u]) => u.content === 'private old answer')).toBe(true));
+    const reset = renderer.showStatus('Session changed', 'SESSION / RESET');
+    expect(textContainerUpgrade.mock.calls.some(([u]) => u.content === 'Session changed')).toBe(false);
+    releaseOld(true);
+    await Promise.all([old, reset]);
+    const mainWrites = textContainerUpgrade.mock.calls
+      .map(([upgrade]) => upgrade)
+      .filter((upgrade) => upgrade.containerName === 'main');
+    expect(mainWrites.map((upgrade) => upgrade.content)).toEqual(['private old answer', 'Session changed']);
+  });
   it('captures input on the startup text page and on a fallback rebuild', async () => {
     const { bridge, textContainerUpgrade, createStartUpPageContainer, rebuildPageContainer } = makeFakeBridge();
     const renderer = new GlassesRenderer(bridge);

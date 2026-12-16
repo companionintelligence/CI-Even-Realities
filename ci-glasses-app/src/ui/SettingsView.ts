@@ -89,7 +89,7 @@ export class SettingsView {
 
     backendSection.appendChild(
       this.makeTextRow('Backend URL', 'baseUrl', cfg.baseUrl, {
-        hint: 'OpenAI-compatible endpoint (typically your agent-hub on the LAN)',
+        hint: 'Companion sign-in requires an HTTPS Bridge URL. Local HTTP development works only with API key mode.',
         placeholder: 'http://localhost:8080',
       })
     );
@@ -231,7 +231,10 @@ export class SettingsView {
     resetBtn.textContent = 'Reset to Defaults';
     resetBtn.addEventListener('click', () => {
       if (confirm('Reset all settings to defaults?')) {
+        const keepCompanionSignIn = this.settings.get().authMode === 'oidc';
         this.settings.reset();
+        if (keepCompanionSignIn) this.settings.set({ authMode: 'oidc' });
+        this.auth?.applyConfig();
         this.adapter.updateConfig(this.settings.get());
         this.invalidateConnection();
         this.render();
@@ -270,7 +273,9 @@ export class SettingsView {
         id.email && id.email !== id.name ? ` (${id.email})` : ''
       }`;
     } else {
-      status.textContent = 'Not signed in — using the API key below.';
+      status.textContent = cfg.authMode === 'oidc'
+        ? 'Not signed in — Companion sign-in is required.'
+        : 'Not signed in — using the API key below.';
     }
     section.appendChild(status);
 
@@ -283,10 +288,14 @@ export class SettingsView {
       outBtn.addEventListener('click', async () => {
         outBtn.disabled = true;
         this.invalidateConnection();
-        await auth.signOut();
-        this.settings.set({ authMode: 'apiKey' });
-        this.adapter.updateConfig(this.settings.get());
-        this.render();
+        try {
+          await auth.signOut();
+          this.render();
+        } catch (e) {
+          outBtn.disabled = false;
+          status.className = 'account-status account-status--out';
+          status.textContent = `Local sign-out completed; storage cleanup failed: ${e instanceof Error ? e.message : String(e)}`;
+        }
       });
       actionRow.appendChild(outBtn);
     } else {
@@ -309,6 +318,19 @@ export class SettingsView {
       actionRow.appendChild(inBtn);
     }
     section.appendChild(actionRow);
+
+    if (!signedIn && cfg.authMode === 'oidc') {
+      const keyMode = document.createElement('button');
+      keyMode.className = 'btn btn--secondary';
+      keyMode.textContent = 'Use API key mode';
+      keyMode.addEventListener('click', () => {
+        this.settings.set({ authMode: 'apiKey' });
+        auth.applyConfig();
+        this.adapter.updateConfig(this.settings.get());
+        this.render();
+      });
+      section.appendChild(keyMode);
+    }
 
     if (!signedIn) {
       // Manual fallback: paste the redirected URL (or code) back into the app.
@@ -400,7 +422,7 @@ export class SettingsView {
     const hint = document.createElement('div');
     hint.className = 'settings-row__hint';
     hint.textContent =
-      'Fills Backend URL / Kind / Model from the Hub host above. Edit the model after if needed.';
+      'Local HTTP Hub presets require API key mode. Companion sign-in needs your verified HTTPS Bridge Public web URL.';
     row.appendChild(hint);
 
     const grid = document.createElement('div');

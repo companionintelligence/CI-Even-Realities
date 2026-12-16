@@ -9,22 +9,23 @@ let publicKey: KeyLike;
 
 async function mint(
   claims: Record<string, unknown>,
-  opts: { issuer?: string; audience?: string; subject?: string; expiresIn?: string } = {}
+  opts: { issuer?: string; audience?: string | string[]; subject?: string; expiresIn?: string | null } = {}
 ): Promise<string> {
-  return new SignJWT(claims)
+  const jwt = new SignJWT(claims)
     .setProtectedHeader({ alg: 'EdDSA' })
     .setIssuer(opts.issuer ?? ISSUER)
     .setAudience(opts.audience ?? 'ci-hub')
     .setSubject(opts.subject ?? 'owner-1')
-    .setIssuedAt()
-    .setExpirationTime(opts.expiresIn ?? '5m')
-    .sign(privateKey);
+    .setIssuedAt();
+  if (opts.expiresIn !== null) jwt.setExpirationTime(opts.expiresIn ?? '5m');
+  return jwt.sign(privateKey);
 }
 
-function verifier(over: Partial<{ enabled: boolean; issuer: string; audience: string; subject: string }> = {}) {
+function verifier(over: Partial<{ enabled: boolean; strict: boolean; issuer: string; audience: string; subject: string }> = {}) {
   return new PortalTokenVerifier(
     {
       enabled: over.enabled ?? true,
+      strict: over.strict ?? false,
       issuer: over.issuer ?? ISSUER,
       jwksUri: 'https://unused.example/jwks',
       audience: over.audience ?? 'ci-hub,ci-even,ci-server',
@@ -83,6 +84,27 @@ describe('PortalTokenVerifier', () => {
     const token = await mint({}, { expiresIn: '-1m' });
     const res = await verifier().verify(token);
     expect(res.ok).toBe(false);
+  });
+
+  it('rejects a signed token without an expiry', async () => {
+    const token = await mint({}, { expiresIn: null });
+    expect(await verifier().verify(token)).toMatchObject({ ok: false, error: 'expiration_missing_or_expired' });
+  });
+
+  it('strict mode accepts only an unaddressed ci-even access token', async () => {
+    const strict = verifier({ strict: true, audience: 'ci-even' });
+    const owner = await mint({ client_id: 'ci-even' }, { audience: 'ci-even' });
+    expect(await strict.verify(owner)).toMatchObject({ ok: true, sub: 'owner-1' });
+    const singletonAudience = await mint({ client_id: 'ci-even' }, { audience: ['ci-even'] });
+    expect(await strict.verify(singletonAudience)).toMatchObject({ ok: true });
+    for (const token of [
+      await mint({ client_id: 'ci-even' }, { audience: ['ci-even', 'ci-hub'] }),
+      await mint({ client_id: 'ci-hub' }, { audience: 'ci-even' }),
+      await mint({}, { audience: 'ci-even' }),
+      await mint({ client_id: 'ci-even', azp: 'ci-hub' }, { audience: 'ci-even' }),
+    ]) {
+      expect(await strict.verify(token)).toMatchObject({ ok: false, error: 'not_exact_ci_even_access_token' });
+    }
   });
 
   it('reports not-ok (no throw) when disabled', async () => {

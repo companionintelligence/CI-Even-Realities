@@ -8,7 +8,7 @@
 import type { BackendConfig } from '../config/Settings.ts';
 import type { AgentEvent } from './AgentEvent.ts';
 import { parseSSEEvents } from './StreamParser.ts';
-import { authedFetch, type TokenProvider } from '../auth/TokenProvider.ts';
+import { authedFetch, bearerHeaders, type TokenProvider } from '../auth/TokenProvider.ts';
 
 export interface Message {
   role: 'system' | 'user' | 'assistant';
@@ -25,6 +25,8 @@ function sleep(ms: number): Promise<void> {
 
 export class ChatCompletions {
   private history: Message[] = [];
+  private historyProvider?: TokenProvider;
+  private historyEpoch?: number;
 
   constructor(
     private config: BackendConfig,
@@ -32,15 +34,24 @@ export class ChatCompletions {
   ) {}
 
   updateConfig(config: BackendConfig): void {
+    if (this.config.baseUrl !== config.baseUrl || this.config.model !== config.model ||
+        this.config.authMode !== config.authMode ||
+        this.config.apiKey !== config.apiKey || this.config.oidcIssuer !== config.oidcIssuer ||
+        this.config.oidcClientId !== config.oidcClientId || this.config.backendKind !== config.backendKind) {
+      this.clearHistory();
+    }
     this.config = config;
   }
 
   setTokenProvider(provider: TokenProvider | undefined): void {
+    if (this.tokenProvider !== provider) this.clearHistory();
     this.tokenProvider = provider;
   }
 
   clearHistory(): void {
     this.history = [];
+    this.historyProvider = this.tokenProvider;
+    this.historyEpoch = this.tokenProvider?.getSessionEpoch?.();
   }
 
   getHistory(): ReadonlyArray<Message> {
@@ -66,43 +77,64 @@ export class ChatCompletions {
   async *sendEvents(
     userText: string,
     signal?: AbortSignal,
-    metadata?: Record<string, unknown>
+    metadata?: Record<string, unknown>,
+    assertTurnCurrent: () => void = () => undefined
   ): AsyncGenerator<AgentEvent> {
+    const requestConfig = this.config;
+    const requestProvider = this.tokenProvider;
+    const sessionEpoch = requestProvider?.getSessionEpoch?.();
+    const assertCurrent = () => {
+      signal?.throwIfAborted();
+      assertTurnCurrent();
+      if (this.config !== requestConfig || this.tokenProvider !== requestProvider ||
+          requestProvider?.getSessionEpoch?.() !== sessionEpoch) {
+        throw new Error('Companion session or backend settings changed. Send the request again.');
+      }
+    };
+    assertCurrent();
+    if (this.historyProvider !== requestProvider || this.historyEpoch !== sessionEpoch) {
+      this.clearHistory();
+    }
     // Push user message after confirming the request succeeds so that a
     // network or API error does not leave an orphaned message in history
     // that would corrupt the conversation context on the next call.
     const userMessage: Message = { role: 'user', content: userText };
 
     const messages: Message[] = [
-      { role: 'system', content: this.config.systemPrompt },
+      { role: 'system', content: requestConfig.systemPrompt },
       ...this.history,
       userMessage,
     ];
 
     const body: Record<string, unknown> = {
-      model: this.config.model,
+      model: requestConfig.model,
       messages,
-      stream: this.config.streaming,
+      stream: requestConfig.streaming,
     };
     if (metadata) body['metadata'] = metadata;
 
+    const url = `${requestConfig.baseUrl}/v1/chat/completions`;
     const response = await authedFetch(
-      this.tokenProvider,
-      this.config.apiKey,
-      (bearer) =>
-        fetch(`${this.config.baseUrl}/v1/chat/completions`, {
-          method: 'POST',
-          headers: {
-            ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(body),
-          signal,
-        })
+      requestProvider,
+      requestConfig.apiKey,
+      url,
+      requestConfig.authMode,
+      (bearer) => ({
+        method: 'POST',
+        headers: {
+          ...bearerHeaders(bearer),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal,
+      }),
+      () => { try { assertCurrent(); return true; } catch { return false; } }
     );
+    assertCurrent();
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
+      assertCurrent();
       throw new Error(
         `Chat Completions error ${response.status}: ${errText}`
       );
@@ -110,14 +142,17 @@ export class ChatCompletions {
 
     // Request succeeded — commit the user message to history.
     this.history.push(userMessage);
+    this.historyProvider = requestProvider;
+    this.historyEpoch = sessionEpoch;
 
     let assistantContent = '';
-    if (this.config.streaming) {
+    if (requestConfig.streaming) {
       const sessionId =
         typeof metadata?.['session_id'] === 'string'
           ? (metadata['session_id'] as string)
           : undefined;
-      for await (const evt of this.streamWithResume(response, sessionId, signal)) {
+      for await (const evt of this.streamWithResume(response, sessionId, signal, requestConfig, requestProvider, assertCurrent)) {
+        assertCurrent();
         if (evt.type === 'text') assistantContent += evt.delta;
         yield evt;
       }
@@ -125,16 +160,18 @@ export class ChatCompletions {
       const data = await response.json() as {
         choices: Array<{ message: { content: string } }>;
       };
+      assertCurrent();
       assistantContent = data.choices[0]?.message?.content ?? '';
       if (assistantContent) yield { type: 'text', delta: assistantContent };
     }
 
+    assertCurrent();
     this.history.push({ role: 'assistant', content: assistantContent });
 
     // Trim history to stay within the configured budget. Keep an even number
     // of entries so that user/assistant turns stay paired. Oldest messages
     // are dropped first (slice from the end).
-    const configuredMax = this.config.maxHistoryMessages;
+    const configuredMax = requestConfig.maxHistoryMessages;
     const max =
       configuredMax <= 0
         ? 0
@@ -159,7 +196,10 @@ export class ChatCompletions {
   private async *streamWithResume(
     initialResponse: Response,
     sessionId: string | undefined,
-    signal: AbortSignal | undefined
+    signal: AbortSignal | undefined,
+    requestConfig: BackendConfig,
+    requestProvider: TokenProvider | undefined,
+    assertCurrent: () => void
   ): AsyncGenerator<AgentEvent> {
     let response: Response | null = initialResponse;
     let cursor = -1;
@@ -171,6 +211,7 @@ export class ChatCompletions {
         let sawDone = false;
         while (true) {
           const next = await gen.next();
+          assertCurrent();
           if (next.done) {
             sawDone = next.value === true;
             break;
@@ -181,14 +222,16 @@ export class ChatCompletions {
         if (sawDone) return;
         throw new Error('SSE stream ended before [DONE]');
       } catch (e) {
+        assertCurrent();
         if (signal?.aborted) throw e;
         if (!sessionId || attempt >= MAX_RECONNECTS) throw e;
         await sleep(
           RECONNECT_BACKOFF_MS[attempt] ??
             RECONNECT_BACKOFF_MS[RECONNECT_BACKOFF_MS.length - 1]!
         );
+        assertCurrent();
         attempt++;
-        response = await this.reconnectStream(sessionId, cursor, signal);
+        response = await this.reconnectStream(sessionId, cursor, signal, requestConfig, requestProvider, assertCurrent);
         if (!response) throw e;
       }
     }
@@ -197,21 +240,26 @@ export class ChatCompletions {
   private async reconnectStream(
     sessionId: string,
     after: number,
-    signal?: AbortSignal
+    signal: AbortSignal | undefined,
+    requestConfig: BackendConfig,
+    requestProvider: TokenProvider | undefined,
+    assertCurrent: () => void
   ): Promise<Response | null> {
     try {
+      assertCurrent();
+      const url = `${requestConfig.baseUrl}/v1/chat/completions/stream?session_id=${encodeURIComponent(sessionId)}&after=${after}`;
       const res = await authedFetch(
-        this.tokenProvider,
-        this.config.apiKey,
-        (bearer) =>
-          fetch(
-            `${this.config.baseUrl}/v1/chat/completions/stream?session_id=${encodeURIComponent(sessionId)}&after=${after}`,
-            {
-              headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
-              signal,
-            }
-          )
+        requestProvider,
+        requestConfig.apiKey,
+        url,
+        requestConfig.authMode,
+        (bearer) => ({
+          headers: bearerHeaders(bearer),
+          signal,
+        }),
+        () => { try { assertCurrent(); return true; } catch { return false; } }
       );
+      assertCurrent();
       return res.ok ? res : null;
     } catch {
       return null;

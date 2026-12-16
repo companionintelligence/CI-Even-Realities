@@ -12,6 +12,7 @@
     "dev": "node --import tsx --watch src/server.ts",
     "start": "node --import tsx src/server.ts",
     "build": "tsc",
+    "check:g2-origin": "node scripts/check-g2-origin.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

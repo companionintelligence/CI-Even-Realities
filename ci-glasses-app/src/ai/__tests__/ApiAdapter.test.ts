@@ -49,6 +49,40 @@ describe('ApiAdapter', () => {
     vi.unstubAllGlobals();
   });
 
+  it('never sends an original prompt to a new backend after an auto-mode probe', async () => {
+    let resolveOldProbe!: (response: Response) => void;
+    const oldProbe = new Promise<Response>((resolve) => { resolveOldProbe = resolve; });
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === 'https://old.example.test/v1/responses' && init?.method === 'OPTIONS') return oldProbe;
+      if (init?.method === 'OPTIONS') return new Response(null, { status: 404 });
+      return makeCompletionsResponse('ok');
+    });
+    const oldConfig = { ...BASE_CONFIG, baseUrl: 'https://old.example.test' };
+    const adapter = new ApiAdapter(oldConfig);
+    const pending = collect(adapter.sendMessage('private old prompt'));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    adapter.updateConfig({ ...oldConfig, baseUrl: 'https://new.example.test' });
+    resolveOldProbe(new Response(null, { status: 404 }));
+    await expect(pending).rejects.toThrow(/session or backend settings changed/);
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')).toHaveLength(0);
+    await collect(adapter.sendMessage('new prompt'));
+    const posted = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST');
+    expect(posted.map(([url]) => url)).toEqual(['https://new.example.test/v1/chat/completions']);
+    expect(JSON.stringify(posted[0]?.[1])).not.toContain('private old prompt');
+  });
+
+  it('honors a captured UI turn binding before the async generator starts', async () => {
+    const adapter = new ApiAdapter({ ...BASE_CONFIG, apiMode: 'completions' });
+    let current = true;
+    const stream = adapter.sendMessageEvents('captured voice', undefined, undefined, () => {
+      if (!current) throw new Error('turn changed');
+    });
+    current = false;
+    await expect((async () => { for await (const _event of stream) { /* consume */ } })())
+      .rejects.toThrow('turn changed');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   describe('Test Connection against Companion bridge', () => {
     const health = () => new Response(JSON.stringify({ service: 'ci-glasses-agent-hub' }), { status: 200 });
     const capabilities = (overrides: Record<string, unknown> = {}) => new Response(JSON.stringify({
@@ -73,6 +107,9 @@ describe('ApiAdapter', () => {
         'http://localhost:8080/healthz',
         'http://localhost:8080/v1/capabilities',
       ]);
+      expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers).toEqual({
+        Authorization: 'Bearer owner-token',
+      });
       expect((fetchMock.mock.calls[1]?.[1] as RequestInit | undefined)?.headers).toEqual({
         Authorization: 'Bearer owner-token',
       });
@@ -86,10 +123,33 @@ describe('ApiAdapter', () => {
       expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit)?.method === 'OPTIONS')).toBe(false);
     });
 
+    it.each([401, 403, 302, 502])('does not treat a protected or broken health check (HTTP %i) as a connection', async (status) => {
+      fetchMock.mockImplementation(async () => new Response(null, {
+        status,
+        ...(status === 302 ? { headers: { Location: 'https://hub.ci.computer/' } } : {}),
+      }));
+      const result = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'auto' }).testConnection();
+      expect(result.reachable).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['missing', () => new Response(null, { status: 404 })],
+      ['wrong service', () => new Response(JSON.stringify({ service: 'other' }), { status: 200 })],
+      ['malformed JSON', () => new Response('not-json', { status: 200 })],
+      ['timeout', () => { throw new Error('timeout'); }],
+    ])('fails closed for a Bridge health %s without OPTIONS fallback', async (_label, reply) => {
+      fetchMock.mockImplementation(async () => reply());
+      const result = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'auto' }).testConnection();
+      expect(result.reachable).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it('refreshes an expired Portal bearer once before reporting success', async () => {
+      let bearer = 'expired';
       const provider: TokenProvider = {
-        getBearer: vi.fn().mockResolvedValueOnce('expired').mockResolvedValueOnce('renewed'),
-        onUnauthorized: vi.fn().mockResolvedValue(true),
+        getBearer: vi.fn().mockImplementation(async () => bearer),
+        onUnauthorized: vi.fn().mockImplementation(async () => { bearer = 'renewed'; return true; }),
       };
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.endsWith('/healthz')) return health();
@@ -97,10 +157,110 @@ describe('ApiAdapter', () => {
           ? capabilities()
           : new Response(null, { status: 401 });
       });
-      const result = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'openai' }, provider).testConnection();
+      const result = await new ApiAdapter({
+        ...BASE_CONFIG, baseUrl: 'https://bridge.example.test', backendKind: 'openai', authMode: 'oidc', oidcClientId: 'ci-even',
+      }, provider).testConnection();
       expect(result.reachable).toBe(true);
       expect(provider.onUnauthorized).toHaveBeenCalledOnce();
       expect(fetchMock.mock.calls).toHaveLength(3);
+    });
+
+    it('requires a Portal session before any Bridge probe despite a saved static key', async () => {
+      const result = await new ApiAdapter({
+        ...BASE_CONFIG, baseUrl: 'https://bridge.example.test', backendKind: 'auto', authMode: 'oidc', oidcClientId: 'ci-even',
+      }).testConnection();
+      expect(result).toMatchObject({ reachable: false, error: expect.stringContaining('Sign in') });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('requires Portal capabilities and never uses a saved static key in OIDC mode', async () => {
+      fetchMock.mockImplementation(async (url: string) => url.endsWith('/healthz')
+        ? health()
+        : capabilities({ auth: 'static' }));
+      const provider: TokenProvider = { getBearer: async () => 'owner-token' };
+      const result = await new ApiAdapter({
+        ...BASE_CONFIG, baseUrl: 'https://bridge.example.test', backendKind: 'auto', authMode: 'oidc', oidcClientId: 'ci-even',
+      }, provider).testConnection();
+      expect(result).toMatchObject({ reachable: false, error: expect.stringContaining('Portal sign-in') });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      for (const [, init] of fetchMock.mock.calls) {
+        expect((init as RequestInit | undefined)?.headers).toEqual({ Authorization: 'Bearer owner-token' });
+      }
+    });
+
+    it('blocks a saved HTTP preset before reading a Portal token and rechecks changed URLs', async () => {
+      const provider: TokenProvider = { kind: 'oidc', getBearer: vi.fn(async () => 'owner-token') };
+      const adapter = new ApiAdapter({
+        ...BASE_CONFIG, baseUrl: 'http://ci-hub.local:8787', backendKind: 'auto',
+        authMode: 'oidc', oidcClientId: 'ci-even',
+      }, provider);
+      expect(await adapter.testConnection()).toMatchObject({
+        reachable: false, error: expect.stringContaining('HTTPS Backend URL'),
+      });
+      expect(provider.getBearer).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      fetchMock.mockImplementation(async (url: string) =>
+        url.endsWith('/healthz') ? health() : capabilities());
+      adapter.updateConfig({
+        ...BASE_CONFIG, baseUrl: 'https://bridge.example.test', backendKind: 'auto',
+        authMode: 'oidc', oidcClientId: 'ci-even',
+      });
+      expect((await adapter.testConnection()).reachable).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      adapter.updateConfig({
+        ...BASE_CONFIG, baseUrl: 'http://ci-hub.local:8787', backendKind: 'auto',
+        authMode: 'oidc', oidcClientId: 'ci-even',
+      });
+      expect((await adapter.testConnection()).reachable).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(provider.getBearer).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not read or send a Portal token for chat, responses, approval, or cancel on HTTP', async () => {
+      const provider: TokenProvider = { kind: 'oidc', getBearer: vi.fn(async () => 'owner-token') };
+      const config = { ...BASE_CONFIG, backendKind: 'auto' as const, authMode: 'oidc' as const };
+      const adapter = new ApiAdapter(config, provider);
+      await expect(collect(adapter.sendMessage('hello'))).rejects.toThrow(/HTTPS Backend URL/);
+      await expect(adapter.approvePrompt('session', 'prompt', 'allow')).rejects.toThrow(/HTTPS Backend URL/);
+      await adapter.cancelSession('session');
+      adapter.updateConfig({ ...config, backendKind: 'openai', apiMode: 'responses' });
+      await expect(collect(adapter.sendMessage('hello'))).rejects.toThrow(/HTTPS Backend URL/);
+      expect(provider.getBearer).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('does not send a signed-out chat payload with a saved API key in OIDC mode', async () => {
+      const provider: TokenProvider = { kind: 'oidc', getBearer: vi.fn(async () => undefined) };
+      const adapter = new ApiAdapter({
+        ...BASE_CONFIG, baseUrl: 'https://bridge.example.test', backendKind: 'auto',
+        authMode: 'oidc', apiKey: 'saved-static-key',
+      }, provider);
+      await expect(collect(adapter.sendMessage('private request after sign-out')))
+        .rejects.toThrow(/sign-in is required/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('authenticates and refreshes a health check protected by Hub login', async () => {
+      let bearer = 'expired';
+      const provider: TokenProvider = {
+        getBearer: async () => bearer,
+        onUnauthorized: vi.fn().mockImplementation(async () => { bearer = 'renewed'; return true; }),
+      };
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const authorized = (init?.headers as Record<string, string>)?.Authorization === 'Bearer renewed';
+        if (url.endsWith('/healthz')) return authorized ? health() : new Response(null, { status: 401 });
+        return authorized ? capabilities() : new Response(null, { status: 401 });
+      });
+      const result = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'auto' }, provider).testConnection();
+      expect(result.reachable).toBe(true);
+      expect(provider.onUnauthorized).toHaveBeenCalledOnce();
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        'http://localhost:8080/healthz',
+        'http://localhost:8080/healthz',
+        'http://localhost:8080/v1/capabilities',
+      ]);
     });
 
     it('reports denied route, missing Memory context, and no permitted default', async () => {
@@ -126,6 +286,16 @@ describe('ApiAdapter', () => {
       expect(result).toMatchObject({ reachable: true, supportsCompletions: true, supportsResponses: true });
       expect(fetchMock.mock.calls.map(([, init]) => (init as RequestInit | undefined)?.method))
         .toEqual([undefined, 'OPTIONS', 'OPTIONS']);
+      expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers).toBeUndefined();
+    });
+
+    it('keeps generic OpenAI probes when its unrelated health route rejects the key', async () => {
+      fetchMock.mockImplementation(async (url: string) => url.endsWith('/healthz')
+        ? new Response(null, { status: 401 })
+        : new Response(null, { status: 204 }));
+      const result = await new ApiAdapter(BASE_CONFIG).testConnection();
+      expect(result).toMatchObject({ reachable: true, supportsCompletions: true });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
     });
   });
 

@@ -61,6 +61,39 @@ describe('ResponsesApi', () => {
     vi.unstubAllGlobals();
   });
 
+  it('does not retry old text to a new backend while reading an expired-context error', async () => {
+    let resolveBody!: (body: string) => void;
+    const oldBody = new Promise<string>((resolve) => { resolveBody = resolve; });
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'resp-1', output_text: 'first' }), { status: 200 }));
+    const expired = new Response(null, { status: 400 });
+    vi.spyOn(expired, 'text').mockImplementation(() => oldBody);
+    fetchMock.mockResolvedValueOnce(expired);
+    const oldConfig = { ...BASE_CONFIG, baseUrl: 'https://old.example.test' };
+    const api = new ResponsesApi(oldConfig);
+    await collect(api.send('first'));
+    const pending = collect(api.send('private old text'));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    api.updateConfig({ ...oldConfig, baseUrl: 'https://new.example.test' });
+    resolveBody('previous_response_id expired');
+    await expect(pending).rejects.toThrow(/session or backend settings changed/);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'https://old.example.test/v1/responses', 'https://old.example.test/v1/responses',
+    ]);
+  });
+
+  it('clears server-side response context when the account epoch changes', async () => {
+    let epoch = 1;
+    const provider = { getBearer: async () => 'owner', getSessionEpoch: () => epoch };
+    fetchMock.mockImplementation(async () =>
+      new Response(JSON.stringify({ id: 'resp-1', output_text: 'ok' }), { status: 200 }));
+    const api = new ResponsesApi({ ...BASE_CONFIG, baseUrl: 'https://bridge.example.test', authMode: 'oidc' }, provider);
+    await collect(api.send('old account'));
+    epoch = 2;
+    await collect(api.send('new account'));
+    const body = JSON.parse((fetchMock.mock.calls[1]?.[1] as RequestInit).body as string);
+    expect(body.previous_response_id).toBeUndefined();
+  });
+
   describe('non-streaming', () => {
     it('captures the response id from the JSON body and sends it as previous_response_id next turn', async () => {
       fetchMock
