@@ -182,6 +182,9 @@ describe('Main turn binding', () => {
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.resetModules();
+    // Opening the picker can start discovery even in a gesture-only test.
+    // Keep these tests off the real Hub unless a local fixture is supplied.
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Offline test'); }));
     localStorage.clear();
     state.settings = null;
     state.authStore = null;
@@ -251,6 +254,55 @@ describe('Main turn binding', () => {
     requiredElement('.tab-bar__tab').click();
     await vi.waitFor(() => expect(document.querySelector('.inbox__row')?.textContent).toContain('Afternoon plans'));
   }
+
+  async function openColdPicker() {
+    await boot();
+    let release!: (reply: Response) => void;
+    const pending = new Promise<Response>(resolve => { release = resolve; });
+    const fetchDirectory = vi.fn(async (url: string) => {
+      if (url.endsWith('/v1/targets')) return pending;
+      if (url.endsWith('/v1/conversations')) return Response.json({ conversations: [] });
+      throw new Error('unexpected URL');
+    });
+    vi.stubGlobal('fetch', fetchDirectory);
+    const opening = bridgeEvent()({ menuItemClickEvent: { itemID: 105 } });
+    await vi.waitFor(() => expect(fetchDirectory).toHaveBeenCalledOnce());
+    expect(state.hud).toHaveBeenCalledWith('Finding agents and models…');
+    return async () => {
+      release(Response.json({ targets: [{ kind: 'hermes', model: 'hermes-agent', label: 'Hermes' }] }));
+      await opening;
+    };
+  }
+
+  it('waits for cold G2 discovery and ignores gestures before the first destination appears', async () => {
+    const finish = await openColdPicker();
+    const { OsEventTypeList } = await import('@evenrealities/even_hub_sdk');
+    await bridgeEvent()({ sysEvent: { eventType: OsEventTypeList.LONG_PRESS_EVENT } });
+    await bridgeEvent()({ sysEvent: { eventType: OsEventTypeList.LONG_PRESS_RELEASE_EVENT } });
+    await bridgeEvent()({ textEvent: { eventType: OsEventTypeList.SCROLL_BOTTOM_EVENT } });
+    await bridgeEvent()({ sysEvent: { eventType: OsEventTypeList.CLICK_EVENT } });
+    expect(currentSettings().get().backendKind).toBe('local-llm');
+    expect(state.startCount).toBe(0);
+    expect(state.transcribe).not.toHaveBeenCalled();
+    expect(state.send).not.toHaveBeenCalled();
+
+    await finish();
+    expect(state.hud).toHaveBeenLastCalledWith(expect.stringContaining('Hermes'));
+    await bridgeEvent()({ sysEvent: { eventType: OsEventTypeList.CLICK_EVENT } });
+    expect(currentSettings().get().backendKind).toBe('hermes');
+  });
+
+  it('discards the pending G2 selection when the phone leaves and reopens the picker', async () => {
+    const finish = await openColdPicker();
+    requiredElement('.inbox [aria-label="All conversations"]').click();
+    requiredElement('.inbox [aria-label="New conversation"]').click();
+    await finish();
+    expect(state.hud).not.toHaveBeenCalledWith(expect.stringContaining('Swipe to browse'));
+    const { OsEventTypeList } = await import('@evenrealities/even_hub_sdk');
+    await bridgeEvent()({ sysEvent: { eventType: OsEventTypeList.CLICK_EVENT } });
+    expect(currentSettings().get().backendKind).toBe('local-llm');
+    expect(state.send).not.toHaveBeenCalled();
+  });
 
   it('browses Hub agents on G2 without recording, submitting or approving when selecting', async () => {
     await boot();
@@ -504,6 +556,29 @@ describe('Main turn binding', () => {
     expect(state.menuDisplay).toHaveBeenLastCalledWith(
       expect.stringContaining('Choose Memory in phone Settings'), 'Remember'
     );
+  });
+
+  it('offers sign-in from Chats when the directory lookup loses its session', async () => {
+    await boot();
+    await signedInDirectory();
+    const store = currentAuthStore();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 401 })));
+    await store.signIn({
+      accessToken: 'rejected', tokenType: 'Bearer', expiresAt: Date.now() + 3600_000,
+      refreshToken: 'old-refresh',
+      binding: { issuer: 'https://hub.companionintel.com/api/auth', clientId: 'ci-even' },
+    });
+    expect(document.querySelector('.account-status')?.textContent).toContain('Signed in');
+    requiredElement('.tab-bar__tab').click();
+    await vi.waitFor(() => expect(store.isSignedIn()).toBe(false));
+    expect(document.querySelector('.inbox__notice')?.textContent).toContain('Sign in');
+    expect(document.body.textContent).not.toContain('Afternoon plans');
+    requiredElement('.inbox__notice button').click();
+    expect(requiredElement('.settings-view').style.display).toBe('flex');
+    expect(document.querySelector('.account-status')?.textContent).toContain('Not signed in');
+    expect(document.querySelector('.settings-view')?.textContent).toContain('Sign in with Companion Intelligence');
+    expect(state.startCount).toBe(0);
+    expect(state.send).not.toHaveBeenCalled();
   });
 
   it('clears visible chat and queued audio when an expired session fails to refresh', async () => {

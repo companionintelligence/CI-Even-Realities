@@ -118,6 +118,68 @@ describe('AuthStore', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it('discards an expired bridge session without refresh before showing an identity', async () => {
+    const local = memStorage();
+    const bridge = memStorage();
+    bridge.map.set('ci-oidc-tokens', JSON.stringify(tokens({
+      refreshToken: undefined, expiresAt: Date.now() - 1,
+    })));
+    const store = new AuthStore(fakeClient(), local);
+    const onSessionChange = vi.fn(() => store.isSignedIn());
+    store.subscribeSessionChanges(onSessionChange);
+    await store.load();
+    await store.useStorage(bridge);
+    expect(onSessionChange).toHaveBeenCalledOnce();
+    expect(onSessionChange).toHaveReturnedWith(false);
+    expect(store.getIdentity()).toEqual({});
+    expect(bridge.map.has('ci-oidc-tokens')).toBe(false);
+    expect(local.map.get('ci-oidc-logout-marker')).toBe('1');
+  });
+
+  it.each(['access', 'status'])('keeps an unrefreshable token until expiry, then signs out on %s check', async (check) => {
+    const storage = memStorage();
+    const refresh = vi.fn();
+    const store = new AuthStore(fakeClient({ refresh }), storage);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    try {
+      await store.signIn(tokens({ refreshToken: undefined, expiresAt: 100_001 }));
+      const onSessionChange = vi.fn();
+      store.subscribeSessionChanges(onSessionChange);
+      const epoch = store.getSessionEpoch();
+      expect(store.isSignedIn()).toBe(true);
+      expect(await store.getValidAccessToken()).toBe('at-1');
+      expect(onSessionChange).not.toHaveBeenCalled();
+
+      now.mockReturnValue(100_001);
+      if (check === 'access') expect(await store.getValidAccessToken()).toBeUndefined();
+      expect(store.isSignedIn()).toBe(false);
+      expect(store.getSessionEpoch()).toBe(epoch + 1);
+      expect(store.getIdentity()).toEqual({});
+      expect(await store.getValidAccessToken()).toBeUndefined();
+      expect(onSessionChange).toHaveBeenCalledOnce();
+      expect(refresh).not.toHaveBeenCalled();
+      await store.invalidateForCurrentConfig();
+      expect(storage.map.has('ci-oidc-tokens')).toBe(false);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('clears an unrefreshable session rejected by a 401 even before expiry', async () => {
+    const storage = memStorage();
+    const refresh = vi.fn();
+    const store = new AuthStore(fakeClient({ refresh }), storage);
+    await store.signIn(tokens({ refreshToken: undefined }));
+    const onSessionChange = vi.fn();
+    store.subscribeSessionChanges(onSessionChange);
+    expect(await store.forceRefresh()).toBeUndefined();
+    expect(await store.forceRefresh()).toBeUndefined();
+    expect(onSessionChange).toHaveBeenCalledOnce();
+    expect(store.isSignedIn()).toBe(false);
+    expect(storage.map.has('ci-oidc-tokens')).toBe(false);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it('refreshes when the token is within the skew window', async () => {
     const refresh = vi.fn(async () => tokens({ accessToken: 'at-2', expiresAt: Date.now() + 3_600_000 }));
     const store = new AuthStore(fakeClient({ refresh }), memStorage());

@@ -149,7 +149,7 @@ export class AuthStore {
       return;
     }
     this.tokens = parsed;
-    if (!this.matchesCurrentConfig(parsed)) {
+    if (!this.canResume(parsed)) {
       await this.clearSession();
       return;
     }
@@ -159,7 +159,7 @@ export class AuthStore {
   }
 
   isSignedIn(): boolean {
-    if (this.tokens && !this.matchesCurrentConfig(this.tokens)) {
+    if (this.tokens && !this.canResume(this.tokens)) {
       void this.clearSession().catch(() => undefined);
     }
     return !!this.tokens;
@@ -229,11 +229,12 @@ export class AuthStore {
   async getValidAccessToken(): Promise<string | undefined> {
     await this.load();
     if (!this.tokens) return undefined;
-    if (!this.matchesCurrentConfig(this.tokens)) {
+    if (!this.canResume(this.tokens)) {
       await this.clearSession();
       return undefined;
     }
-    if (Date.now() < this.tokens.expiresAt - REFRESH_SKEW_MS) {
+    // The early refresh window only applies if Portal issued a refresh token.
+    if (!this.tokens.refreshToken || Date.now() < this.tokens.expiresAt - REFRESH_SKEW_MS) {
       return this.tokens.accessToken;
     }
     return this.forceRefresh();
@@ -252,12 +253,12 @@ export class AuthStore {
     if (!this.loaded) await this.load();
     if (this.refreshInFlight?.epoch === this.sessionEpoch) return this.refreshInFlight.promise;
     const previous = this.tokens;
-    if (previous && !this.matchesCurrentConfig(previous)) {
+    if (!previous) return undefined;
+    const refreshToken = previous.refreshToken;
+    if (!refreshToken || !this.matchesCurrentConfig(previous)) {
       await this.clearSession();
       return undefined;
     }
-    const refreshToken = previous?.refreshToken;
-    if (!refreshToken) return undefined;
     const epoch = this.sessionEpoch;
     const id = Symbol('refresh');
 
@@ -309,6 +310,11 @@ export class AuthStore {
     if (!this.tokens) return;
     const value = JSON.stringify(this.tokens);
     await this.enqueueStorage(() => this.storage.set(TOKENS_KEY, value));
+  }
+
+  private canResume(tokens: TokenSet): boolean {
+    return this.matchesCurrentConfig(tokens) &&
+      (!!tokens.refreshToken || (Number.isFinite(tokens.expiresAt) && Date.now() < tokens.expiresAt));
   }
 
   private matchesCurrentConfig(tokens: TokenSet): boolean {

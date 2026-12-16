@@ -306,6 +306,12 @@ async function main(): Promise<void> {
     if (next !== displayedIdentity) {
       displayedIdentity = next;
       clearPrivateConversation();
+      settingsView.refreshAccount();
+      // A failed refresh invalidates the pending directory read. That read
+      // can no longer update the inbox, so provide the recovery action here.
+      if (!untrustedBackendOverride && settings.get().authMode === 'oidc' && !authStore.isSignedIn()) {
+        inbox.announce('Sign in to see your Hub chats.', true);
+      }
     }
   });
   settingsView.onConnectionTested((result) => {
@@ -320,7 +326,7 @@ async function main(): Promise<void> {
   chatView.hide();
   settingsView.hide();
 
-  function showHome(): void {
+  function showHome(): Promise<void> {
     lensPicker = undefined;
     homeTab.classList.add('tab-bar__tab--active');
     chatTab.classList.remove('tab-bar__tab--active');
@@ -328,13 +334,14 @@ async function main(): Promise<void> {
     homeView.hide();
     inbox.show();
     renderInbox();
-    void refreshDirectory();
     chatView.hide();
     settingsView.hide();
+    return refreshDirectory();
   }
-  function showPicker(): void {
-    showHome();
+  function showPicker(): Promise<void> {
+    const loading = showHome();
     inbox.showPicker();
+    return loading;
   }
   function showGuide(): void {
     lensPicker = undefined;
@@ -698,14 +705,36 @@ async function main(): Promise<void> {
           lensPicker = undefined;
           const menuBinding = captureTurnBinding(settings, tokenProvider);
           if (menuAction === 'agents') {
-            showPicker();
+            if (!untrustedBackendOverride && settings.get().authMode === 'oidc' && !authStore.isSignedIn()) {
+              showSettings();
+              await safeHud(() => showHudStatus('Sign in on your phone', 'Agents'));
+              return;
+            }
+            const loading = showPicker();
+            const navigation = inbox.navigation;
+            const picker = { items: [] as HubTarget[], index: 0, binding: menuBinding };
+            lensPicker = picker;
+            if (!targets.length) {
+              await Promise.all([
+                loading,
+                safeHud(() => showHudStatus('Finding agents and models…', 'Agents', menuBinding)),
+              ]);
+              if (lensPicker !== picker) return;
+              if (!isTurnBindingCurrent(menuBinding, settings, tokenProvider) ||
+                  !inbox.visible || inbox.navigation !== navigation || inbox.el.dataset.mode !== 'picker') {
+                lensPicker = undefined;
+                return;
+              }
+            }
             const items = targets.filter(t => t.kind !== 'opencode' || !settings.get().useMemory);
             if (!items.length) {
+              lensPicker = undefined;
               await safeHud(() => showHudStatus('Check Hub access on phone', 'Agents', menuBinding));
               return;
             }
             const current = currentTarget(settings.get());
-            lensPicker = { items, index: Math.max(0, items.findIndex(t => sameTarget(t, current))), binding: menuBinding };
+            picker.items = items;
+            picker.index = Math.max(0, items.findIndex(t => sameTarget(t, current)));
             await drawLensPicker();
             return;
           }
@@ -734,6 +763,9 @@ async function main(): Promise<void> {
         if (!isTurnBindingCurrent(picker.binding, settings, tokenProvider) ||
             !inbox.visible || inbox.el.dataset.mode !== 'picker') {
           lensPicker = undefined;
+        } else if (!picker.items.length && inputAction !== 'doubleClick') {
+          // Consume early holds and taps until there is a destination on the lenses.
+          return;
         } else if (inputAction === 'scrollUp' || inputAction === 'scrollDown') {
           picker.index = (picker.index + (inputAction === 'scrollDown' ? 1 : -1) + picker.items.length) % picker.items.length;
           await drawLensPicker();

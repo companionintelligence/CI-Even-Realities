@@ -5,6 +5,7 @@
  * Allows configuring the AI backend URL, API key, model, API mode, STT provider, etc.
  */
 
+import { version } from '../../app.json';
 import type { Settings, BackendConfig } from '../config/Settings.ts';
 import { isDemoBridge } from '../config/Settings.ts';
 import type { ApiAdapter } from '../ai/ApiAdapter.ts';
@@ -34,6 +35,7 @@ export interface AuthPanel {
 
 export class SettingsView {
   private el: HTMLElement;
+  private accountSection?: HTMLElement;
   private onConnectionTest?: (result: Awaited<ReturnType<ApiAdapter['testConnection']>>) => void;
   private onConnectionInvalidate?: () => void;
   private connectionVersion = 0;
@@ -77,6 +79,14 @@ export class SettingsView {
     this.render();
   }
 
+  /** Keep the account controls current without resetting other settings being edited. */
+  refreshAccount(): void {
+    if (!this.auth || !this.accountSection) return;
+    const next = this.makeAccountSection();
+    this.accountSection.replaceWith(next);
+    this.accountSection = next;
+  }
+
   private chooseTarget?: () => void;
   onChooseTarget(open: () => void): void {
     this.chooseTarget = open;
@@ -88,7 +98,7 @@ export class SettingsView {
     const cfg = this.settings.get();
 
     // ── Account (CI-Portal OIDC) ─────────────────────────────────────────────
-    const accountSection = this.auth ? this.makeAccountSection() : null;
+    this.accountSection = this.auth ? this.makeAccountSection() : undefined;
 
     // ── CI-Hub quick-connect ─────────────────────────────────────────────────
     const hubSection = this.makeHubSection();
@@ -162,7 +172,9 @@ export class SettingsView {
       try {
         const result = await this.adapter.testConnection();
         if (testedVersion !== this.connectionVersion) {
-          testResult.textContent = 'Settings changed. Test the connection again.';
+          testResult.textContent = this.settings.get().authMode === 'oidc' && this.auth && !this.auth.isSignedIn()
+            ? 'Sign in again at the top of Settings.'
+            : 'Settings changed. Test the connection again.';
           return;
         }
         this.onConnectionTest?.(result);
@@ -256,7 +268,7 @@ export class SettingsView {
     dangerRow.appendChild(resetBtn);
     dangerSection.appendChild(dangerRow);
 
-    if (accountSection) this.el.appendChild(accountSection);
+    if (this.accountSection) this.el.appendChild(this.accountSection);
     this.el.appendChild(hubSection);
     this.el.appendChild(backendSection);
     this.el.appendChild(promptSection);
@@ -274,7 +286,7 @@ export class SettingsView {
   private makeAccountSection(): HTMLElement {
     const auth = this.auth!;
     const cfg = this.settings.get();
-    const section = this.makeSection('Account · CES 0.5.6');
+    const section = this.makeSection(`Account · CES ${version}`);
 
     const signedIn = auth.isSignedIn();
 
