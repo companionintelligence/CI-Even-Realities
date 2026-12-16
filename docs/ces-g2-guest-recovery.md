@@ -4,6 +4,24 @@ Use this guide for the isolated G2 demo guest only. Keep the guest inventory, ho
 
 ## What should survive
 
+The 0.5.6 owner beta uses the existing Marketplace app with a staging-only
+User Config override. The Bridge service image is
+`local/ci-glasses-bridge:ces-f0e9963a10e1090a` on linux/amd64 and
+`pull_policy` is `never`. The local image ID is
+`sha256:765572ce0b4ef47e9b0c2e6062e62ec0c35e1b7114248b05150040c5e6e6ccba`.
+Preserve this image on the guest. An image prune or migration can make a
+restart fail. Restarting the Bridge clears its in-memory conversations.
+
+For an authorized rollback, compare the current per-app settings with
+the saved deployment record first. The intermediate image
+`ces-1737fac64a6af4ca` prunes idle entries on access only. To restore the
+official image, if only those two fields changed, restore
+the previous User Config (enabled, empty Compose and environment overrides)
+and restart only the Glasses Bridge. Preserve any subsequent edits. Check
+the Marketplace image digest, owner access, private speech binding and a
+signed-in Companion request. The previous Bridge lacks target discovery
+and resumable history. Leave the catalog, tunnel and other apps unchanged.
+
 On 16 December 2026 the guest had Docker enabled at boot. The Hub, edge proxy, tunnel, official Glasses Bridge, speech service and local model server were running with `unless-stopped`. The Ollama models use a named volume and the Speaches cache uses a persistent bind mount. The tunnel alias was present in both the running container and the saved Compose configuration. The speech service had a separate attachment to the Bridge network.
 
 These checks cover services once the guest starts. They do not establish hypervisor autostart. No reboot, upgrade, reinstall or restore was performed to prove recovery. A deliberately stopped container stays stopped. Allow time for the speech model to load after the containers start.

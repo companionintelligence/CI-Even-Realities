@@ -1,9 +1,16 @@
 # G2 CES staging beta
 
-## Conversations candidate 0.5.6
+## Owner beta 0.5.6
+
+On 16 December 2026 the [Even publisher](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses)
+initially showed 0.5.6 published to Beta, 0.5.5 Private, and one active tester
+matching the owner. The installation notes below cover the later channel
+change. No invitations or public review requests were sent. The isolated
+CES guest runs the matching Bridge through an app-specific image override.
+The production Hub and the Marketplace image pin are unchanged.
 
 The [app source](https://github.com/companionintelligence/CI-Even-Realities/commit/ed7dc155df380760e9ca6c0d4557a433b1ff17f9)
-and [Bridge source](https://github.com/companionintelligence/CI-Even-Realities/commit/88bcbc80f43c5e35fa42059dc76434d7db5ea7c7)
+and [Bridge source](https://github.com/companionintelligence/CI-Even-Realities/commit/03e93f8e06c6992053a2db800c6749a5f2e568c7)
 work together. The older Marketplace Bridge 0.1.1 lacks the new directory
 and chat history. With that version, the CES beta offers the known local
 Companion route after an authenticated check and keeps chats in the app.
@@ -36,30 +43,71 @@ Companion route after an authenticated check and keeps chats in the app.
   unavailable. Transcription was configured. Neither reported voice attempt
   appeared in the watched chat or speech services. This does not identify
   where capture or upload stopped. The earlier Bridge could silently
-  substitute its default model for missing Hermes. The candidate rejects
+  substitute its default model for missing Hermes. The new Bridge rejects
   unavailable explicit destinations.
 - The isolated guest has no Hermes, OpenClaw or OpenCode gateway. The
-  candidate discovered two model IDs in the actual pool, `ci-companion:latest`
+  deployed Bridge discovered two model IDs in the actual pool, `ci-companion:latest`
   and `qwen2.5:1.5b`. Both refer to the same model. No agent answers were
   verified on the real guest.
+- After the app-only restart the Bridge, Portal signing keys, Hub owner
+  check, private speech model and pool directory returned HTTP 200.
+  All seven tested API routes accepted the Even WebView preflight with
+  HTTP 204 and denied both missing and invalid authorization with HTTP 401.
 - The candidate image ran in a disposable container with synthetic owner
   identities and services. It passed access checks, streaming and nonstreaming
   chat, history isolation, and rejection of a changed model on resume.
-  The server suite passed 247 tests. The final router check passed 39.
+  The final server suite passed 250 tests, including timer-driven idle
+  expiry without subsequent requests and redaction of spoken credential
+  patterns in chat titles and replies. See [guest recovery](ces-g2-guest-recovery.md)
+  for the active image ID and rollback steps.
 - The app passed 377 tests and six network tests. Lint reported 15 warnings
   and no errors. Mobile browser tests with a simulated Even host and sample
   conversations exercised search, live detail, pool selection, agent resume,
-  and history isolation at 390 and 320 CSS pixels. Hardware gestures, speech
-  and physical lens output still need verification for this candidate.
+  and history isolation at 390 and 320 CSS pixels. These tests used simulated
+  gestures and cannot establish physical microphone or display behavior.
 - Two packs from the same compiled output matched, 192,753 bytes, minimum
   Even App 2.2.10, SDK 0.0.16, Node 22.24.0.
   SHA-256 `23610b96a244df59d8fde32e53fb338bde2a67fe5dba672f5f9be8964a1cbf0a`.
 
+### Installed 0.5.6 and signed-in checks
+
+Even App 2.5.0 did not show the Beta tab under My plugins. Developer hub
+offered the newest private version, 0.5.5. After the publisher temporarily
+moved 0.5.6 to **Only me**, the Developer hub update installed 0.5.6 in place.
+No plugin was removed. Settings confirmed **Account · CES 0.5.6** and the first
+tab read **Chats**. The publisher then restored the same build to Beta.
+The group table displayed an empty-state message alongside loading indicators
+after restoration. Recheck active membership before relying on Beta access.
+The device check used the private install. Verify a separate Beta-channel
+install for the glasses menu and locked-phone lifecycle before review.
+
+After signing in again through Portal, the live phone picker showed
+Companion selected and the two local IDs listed above. The day-trip shortcut
+returned a five-item checklist in chat and the G2 preview. The staging
+service confirmed HTTP 200 for chat at 12:41 PST. A phone preview does not
+prove lens output. See the [challenge plan](daily-utility-entry.md) for the
+remaining public release work.
+
+## Local 0.5.7 candidate
+
+The [client changes](https://github.com/companionintelligence/CI-Even-Realities/commit/31777e724cceeadefd3ee0037b1785c1fb1a6d22)
+restore a sign-in action after a failed refresh, clear expired sessions
+with no refresh token and wait for the first G2 agent list to load.
+The Settings version comes directly from the package manifest.
+Tests cover gestures during discovery and cancellation after navigation.
+384 client tests and six network tests passed. Type checking and the
+production build passed. Lint reported 15 warnings and zero errors.
+Browser tests with a simulated Even host exercised selection, chat resume,
+session separation and the sign-in action after an intentional HTTP 401.
+Two packs from a clean output directory matched at 193,061 bytes,
+SHA-256 `ca135ffa96504928babdceb3068e6c86205aa613a10a350c3754089d91521df8`.
+This build has not been uploaded, installed or submitted for review.
+
 ## Follow-up build 0.5.5
 
 The [Even publisher](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses)
-lists 0.5.5 as the published **Beta** with a single Active tester, the project
-owner. It replaced 0.5.4 in the Beta slot. No public review was requested.
+previously listed 0.5.5 as the published **Beta** with a single Active tester,
+the project owner. It replaced 0.5.4 in the Beta slot.
 
 The [0.5.5 source](https://github.com/companionintelligence/CI-Even-Realities/commit/234a8a3b0b7eb631b99fa7c3a1a3cee62782d96b)
 passed 349 app tests and six network tests. Lint reported 15 warnings and
