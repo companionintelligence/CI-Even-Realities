@@ -1,5 +1,8 @@
 # Companion G2: one daily front door
 
+Delivery and physical acceptance are tracked in
+[CI-Engineering #565](https://github.com/companionintelligence/CI-Engineering/issues/565).
+
 ## Product decision
 
 Keep **CI Companion** as the single Even Hub app users install. Make its
