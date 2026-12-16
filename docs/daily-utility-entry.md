@@ -1,16 +1,30 @@
 # CI Companion · Daily Utility · Routines
 
-**Device record at 13:30 PST on 16 December 2026.** The [Even Hub publisher](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses/builds) showed 0.6.0 in **Beta**. The 0.5.6 connected package remained private. The [listing](routines-listing.md) showed all seven review items checked, the new screenshots and the saved Routines selection. This records the pre-submission state.
+**Submitted 16 December 2026 at 1:50 PM Pacific.** The [publisher listing](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses/store-listing)
+confirmed **In review** for CI Companion 0.6.0. The Daily Utility panel independently
+confirmed **Entry received**, **Routines**, **Entry version v0.6.0**.
+Approval and public release remain pending. No replacement was submitted.
 
-Complete registration, review approval **and public release before 8 AM Pacific on Sunday, 20 December 2026** (21 December at 00:00 GMT+8). The [Daily Utility rules](https://hub.evenrealities.com/challenge#full-rules) allow no grace period. The [campaign terms](https://support.evenrealities.com/hc/en-us/articles/18461680167695-Even-Hub-Developer-Campaign-Terms-and-Conditions) apply to entries by an authorized representative.
+All seven [listing](routines-listing.md) checks passed. The first attempt failed
+at the challenge status check. After verifying that no review was recorded,
+we reloaded the listing, chose 0.6.0 again, restored the Routines selection
+and submitted successfully. The Builds view still displayed 0.6.0 as Beta
+and 0.5.6 as Private. Use the store listing's review and participation panels
+to track this entry. Do not submit a duplicate.
+
+After review approval, choose **Publish to Even Hub** and verify public release
+**before 8 AM Pacific on Sunday, 20 December 2026** (21 December at 00:00 GMT+8).
+The [Daily Utility rules](https://hub.evenrealities.com/challenge#full-rules) allow
+no grace period. The [campaign terms](https://support.evenrealities.com/hc/en-us/articles/18461680167695-Even-Hub-Developer-Campaign-Terms-and-Conditions)
+apply to entries by an authorized representative.
 
 ## What changed
 
-The [offline release](../ci-glasses-app/routines/app.json) opens a daily departure checklist on G2. Swipe to select an item and tap to check or undo. Checking an item advances to the next unfinished one. Start with Keys, Wallet and Work badge or edit up to eight plain-text labels on the phone. The phone saves progress locally and clears the checks when the local date changes.
+The [offline release](https://github.com/companionintelligence/CI-Even-Realities/blob/528c7772e1795d64488d44227d8516bf9e4f0c41/ci-glasses-app/routines/app.json) opens a daily departure checklist on G2. Swipe to select an item and tap to check or undo. Checking an item advances to the next unfinished one. Start with Keys, Wallet and Work badge or edit up to eight plain-text labels on the phone. The phone saves progress locally and clears the checks when the local date changes.
 
-After installation the checklist needs a paired phone running the Even Realities app. It requests no plugin permissions and requires no Companion sign-in, Hub, microphone, remote service or subscription. The [connected CES builds](staging-beta-prep.md) use a separate build target. Use the [offline listing and challenge draft](routines-listing.md) for 0.6.0.
+After installation the checklist needs a paired phone running the Even Realities app. It requests no plugin permissions and requires no Companion sign-in, Hub, microphone, remote service or subscription. The [connected CES builds](staging-beta-prep.md) use a separate build target. See the [offline listing and challenge text](routines-listing.md) for 0.6.0.
 
-Even rejected 0.5.2 over native exit behavior. In [0.6.0](../ci-glasses-app/src/routines/glasses.ts), a root double-tap requests the system exit dialog with `shutDownPageContainer(1)`. The browser test verifies the request. Confirm the actual dialog, cancellation, exit and phone view closure on the paired device.
+Even rejected 0.5.2 over native exit behavior. In [0.6.0](https://github.com/companionintelligence/CI-Even-Realities/blob/528c7772e1795d64488d44227d8516bf9e4f0c41/ci-glasses-app/src/routines/glasses.ts), a root double-tap requests the system exit dialog with `shutDownPageContainer(1)`. The browser test verifies the request. Confirm the actual dialog, cancellation, exit and phone view closure on the paired device.
 
 ## Build and test record
 
@@ -26,14 +40,40 @@ The [release source](https://github.com/companionintelligence/CI-Even-Realities/
 | Native Even simulator 0.9.5 | Seven 576 × 288 frames passed. Focus and check states matched at launch, after each of three checks, on swipe, undo and redo. No blank slots or overflow. The final console recorded 36 entries, zero errors and zero failed fetches. |
 | Installed iPhone | The owner installed the same 0.6.0 via Developer hub while the build was temporarily private. The phone showed the version, the three default items and no sign-in. Checking Keys changed progress to 1 of 3 and moved selection to Wallet. The publisher then restored Beta. |
 
-The tester table displayed loading and empty states together and the phone
-did not display the Beta tab. A Developer hub install cannot establish the
-locked-phone Beta behavior. Keep the phone UI evidence separate from wearer
-observations and the native simulator.
+The wearer reported that the checklist worked on G2 but the exit dialog did
+not appear on the **Developer hub** install. The native simulator trace
+confirmed that a double-tap sent mode 1 and received an acknowledgment.
+Neither of those install paths validates the native exit dialog.
+
+The phone initially lacked the Beta tab. The publisher sent the owner a
+fresh invitation. Once accepted, Testing group showed exactly one Active
+tester and My plugins displayed Beta again. At 13:38 PST the phone installed
+**Beta 0.6.0** through that tab. Reopening the checklist retained both prior
+checks, with Work badge selected. Even went into the background at 13:39 PST.
+At 13:47 PST the phone reopened on the same 2 of 3 state, with Work badge
+selected. This verifies retention across backgrounding and another app.
+Mirroring was available during this interval, so this observation alone does
+not verify the lock screen, gestures or what appeared on the lenses.
+
+### Separate 0.6.1 candidate
+
+[Source 3ff790d](https://github.com/companionintelligence/CI-Even-Realities/commit/3ff790d0c7fa883085421457e16770440b341014)
+adds a retry hint on G2 if the host rejects the native exit request or does
+not acknowledge it within three seconds. It handles double taps delivered
+as system, list or text events. The phone reports requests without claiming
+the wearer saw the dialog. The handler never forces exit or imitates the
+system confirmation. All 413 app tests and six network allowlist tests passed.
+Both phone widths passed, including cancel and return to the checklist.
+Seven simulator frames passed with zero console errors. Lint reported the
+existing 15 warnings and no errors.
+
+The local 0.6.1 package is 92,716 bytes with SHA-256
+`af76e000cb493a40723d2d15842058f4b94a2b965b58f436a6f1a1c46af7c58c`.
+Keep its results separate from 0.6.0.
 
 ## Reproduce the offline package
 
-From a clean checkout with Node 22.13+ and read access to the project’s private packages, run the following from the repository root. The `pack:routines` target type-checks, builds, runs [offline bundle checks](../ci-glasses-app/scripts/verify-routines.mjs) and packs the result. The regular `pack:ehpk` script targets the connected build.
+Use the exact **0.6.0 commit 528c777** with Node 22.24.0 and read access to the project’s private packages. Run the following from the repository root. The `pack:routines` target type-checks, builds, runs [offline bundle checks](../ci-glasses-app/scripts/verify-routines.mjs) and packs the result. The regular `pack:ehpk` script targets the connected build.
 
 ```sh
 cd ci-glasses-app
