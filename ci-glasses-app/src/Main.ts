@@ -373,9 +373,20 @@ async function main(): Promise<void> {
     glassesMic = new MicCapture(bridge, AudioInputSource.Glasses);
     phoneMic = new MicCapture(bridge, AudioInputSource.Phone);
 
-    renderer = new GlassesRenderer(bridge);
-    if (!await renderer.init({ ready: true })) throw new Error('G2 display unavailable');
-    chatView.updateGlassesPreview('Hold to ask', '');
+    const display = new GlassesRenderer(bridge);
+    renderer = display;
+    const startupBinding = captureTurnBinding(settings, tokenProvider);
+    // Subscribe to gestures immediately, including when startup fails and a
+    // later text write recovers the display. The renderer queues the artwork.
+    void display.init({ ready: true }).catch(() => false).then(ready => {
+      if (!isTurnBindingCurrent(startupBinding, settings, tokenProvider)) return;
+      if (!ready) {
+        statusBar.setHudDegraded(true);
+        chatView.updateGlassesPreview('Display unavailable', '');
+      } else if (display.readyPageActive) {
+        chatView.updateGlassesPreview('Hold to ask', '', display.readyImageShown);
+      }
+    });
 
     // `?screen=prompt` — render a synthetic permission_prompt card so the
     // simulator can capture portal screenshots. Disabled in production by
@@ -393,8 +404,12 @@ async function main(): Promise<void> {
         tool: 'Bash',
         summary: 'Run `npm test` in /repo/companion?',
       };
-      await renderer.displayPromptCard(demoCard);
-      chatView.updateGlassesPreview(formatPromptCard(demoCard), 'ACTION / REVIEW');
+      await safeHud(async () => {
+        await display.displayPromptCard(demoCard);
+        if (!isTurnBindingCurrent(startupBinding, settings, tokenProvider)) return;
+        statusBar.setHudDegraded(false);
+        chatView.updateGlassesPreview(formatPromptCard(demoCard), 'ACTION / REVIEW');
+      });
     }
     // `?screen=stream&q=<text>` — fire a real query through the configured
     // backend on boot so the simulator can capture a mid-stream HUD frame.
@@ -421,6 +436,7 @@ async function main(): Promise<void> {
             if (!renderer) return;
             await renderer.displayText(status.message, status.context);
             if (!isTurnBindingCurrent(menuBinding, settings, tokenProvider)) return;
+            statusBar.setHudDegraded(false);
             chatView.updateGlassesPreview(status.message, status.context);
           });
         }
@@ -504,6 +520,7 @@ async function main(): Promise<void> {
     if (!renderer) return;
     await renderer.showStatus(message, context);
     if (binding && !isTurnBindingCurrent(binding, settings, tokenProvider)) return;
+    statusBar.setHudDegraded(false);
     chatView.updateGlassesPreview(message, context);
   }
 
@@ -747,6 +764,7 @@ async function main(): Promise<void> {
             if (!renderer) return;
             await renderer.displayPromptCard(promptCard);
             if (!isTurnBindingCurrent(binding, settings, tokenProvider)) return;
+            statusBar.setHudDegraded(false);
             chatView.updateGlassesPreview(formatPromptCard(promptCard), 'ACTION / REVIEW');
           });
           assertTurnBindingCurrent(binding, settings, tokenProvider);
@@ -841,8 +859,8 @@ async function main(): Promise<void> {
   chatView.onMicStopped(() => { void handleMicStop(); });
   chatView.onQuickActionPicked((prompt) => { void sendToAI(prompt); });
 
-  // The status bar and empty-state already explain the paired path. Only
-  // browser mode needs an additional warning; avoid repeating it on first run.
+  // Ask shows the next gesture in its preview. Only browser mode needs a
+  // system message explaining how to use the G2 microphone and display.
   if (!bridge) {
     chatView.addMessage({
       role: 'system',

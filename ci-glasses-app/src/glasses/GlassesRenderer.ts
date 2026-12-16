@@ -52,10 +52,11 @@ function sleep(ms: number): Promise<void> {
 const CONTEXT_CONTAINER_ID = 3;
 const TEXT_CONTAINER_ID = 1;
 const ORBIT = { containerID: 2, containerName: 'orbit' };
+const IMAGE_TIMEOUT_MS = 1500;
 
 // One Glyph tile, drawn once at launch. The action remains native text so
 // it works even while the PNG is in transit or if the image write fails.
-function readyPage(withImage: boolean) {
+function readyPage(withImage: boolean, preview: boolean) {
   return new CreateStartUpPageContainer({
     containerTotalNum: withImage ? 2 : 1,
     imageObject: withImage ? [new ImageContainerProperty({
@@ -63,8 +64,8 @@ function readyPage(withImage: boolean) {
     })] : [],
     textObject: [new TextContainerProperty({
       containerID: TEXT_CONTAINER_ID, containerName: 'main',
-      xPosition: 240, yPosition: withImage ? 177 : 130, width: 180, height: 32,
-      content: 'Hold to ask', isEventCapture: 1,
+      xPosition: preview ? 236 : 240, yPosition: withImage ? 177 : 130, width: 180, height: 32,
+      content: preview ? 'Send a note' : 'Hold to ask', isEventCapture: 1,
     })],
     menuObject: createCompanionMenu(),
   });
@@ -103,44 +104,66 @@ export class GlassesRenderer {
   private viewContext = '';
   private appliedContext: string | null = null;
   private onReadyPage = false;
+  private readySuperseded = false;
+  private imageAccepted = false;
   private sendQueue: Promise<void> = Promise.resolve();
   private sessionGeneration = 0;
 
   constructor(private bridge: EvenAppBridge) {}
 
-  private async openReadyPage(withImage: boolean): Promise<boolean> {
-    const page = readyPage(withImage);
+  /** Ignore a late startup acknowledgment once another card has been requested. */
+  get readyPageActive(): boolean {
+    return this.onReadyPage && !this.readySuperseded;
+  }
+
+  /** The bridge accepted the artwork. This cannot verify the physical display. */
+  get readyImageShown(): boolean {
+    return this.readyPageActive && this.imageAccepted;
+  }
+
+  private async openReadyPage(withImage: boolean, preview: boolean): Promise<boolean> {
+    const page = readyPage(withImage, preview);
     try {
       if (await this.bridge.createStartUpPageContainer(page) === StartUpPageCreateResult.success) {
         return true;
       }
-      // A WebView reload can leave the previous page alive in Even OS.
+    } catch { /* A reload can leave the previous page alive in Even OS. */ }
+    try {
       return await this.bridge.rebuildPageContainer(new RebuildPageContainer(page));
     } catch {
       return false;
     }
   }
 
+  private async startReadyPage(preview: boolean): Promise<boolean> {
+    if (this.initialized) return true;
+    const created = typeof this.bridge.updateImageRawData === 'function' &&
+      await this.openReadyPage(true, preview);
+    this.initialized = created || await this.openReadyPage(false, preview);
+    this.onReadyPage = this.initialized;
+    if (!created || this.readySuperseded) return this.initialized;
+
+    // Keep the image on the BLE queue, but never let a missing image ack
+    // block text forever. Subsequent layouts remove the orbit container.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const bytes = Uint8Array.from(atob(orbit.split(',')[1]), c => c.charCodeAt(0));
+      const result = await Promise.race([
+        this.bridge.updateImageRawData(new ImageRawDataUpdate({ ...ORBIT, imageData: bytes })),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), IMAGE_TIMEOUT_MS); }),
+      ]);
+      this.imageAccepted = result === ImageRawDataUpdateResult.success;
+    } catch { /* The instruction and input target are already visible. */ }
+    finally { clearTimeout(timer); }
+    return this.initialized;
+  }
+
   /**
    * Initialize the glasses display container (must be called once after bridge ready).
    */
-  async init({ ready = false } = {}): Promise<boolean> {
+  async init({ ready = false, preview = false } = {}): Promise<boolean> {
     if (this.initialized) return true;
-    if (ready) {
-      const created = typeof this.bridge.updateImageRawData === 'function' && await this.openReadyPage(true);
-      this.initialized = created || await this.openReadyPage(false);
-      this.onReadyPage = this.initialized;
-      if (created) {
-        try {
-          const bytes = Uint8Array.from(atob(orbit.split(',')[1]), c => c.charCodeAt(0));
-          const result = await this.bridge.updateImageRawData(new ImageRawDataUpdate({
-            ...ORBIT, imageData: bytes,
-          }));
-          if (result !== ImageRawDataUpdateResult.success) console.warn('G2 skipped the ready image');
-        } catch { /* The instruction and input target are already visible. */ }
-      }
-      return this.initialized;
-    }
+    if (ready) return this.enqueue(() => this.startReadyPage(preview));
     const startupContext = this.viewContext;
 
     const container = new CreateStartUpPageContainer({
@@ -251,9 +274,15 @@ export class GlassesRenderer {
     this.viewContext = context;
     const plain = stripMarkdown(text);
     const lines = wordWrap(plain, CHARS_PER_LINE);
-    this.pages = paginate(lines, LINES_PER_SCREEN);
+    const pages = paginate(lines, LINES_PER_SCREEN);
+    // Swipes must not queue private pages until the first write succeeds.
+    // A reset or newer card replaces this empty array while we await the SDK.
+    const generation = this.sessionGeneration;
+    const pending: string[][] = [];
+    this.pages = pending;
     this.currentPage = 0;
-    await this.showCurrentPage();
+    await this.showCurrentPage(pages);
+    if (generation === this.sessionGeneration && this.pages === pending) this.pages = pages;
   }
 
   /** Advance to the next page (ring tap right). */
@@ -280,12 +309,12 @@ export class GlassesRenderer {
     return this.currentPage;
   }
 
-  private async showCurrentPage(): Promise<void> {
-    const page = this.pages[this.currentPage];
+  private async showCurrentPage(pages = this.pages): Promise<void> {
+    const page = pages[this.currentPage];
     if (!page) return;
 
-    const context = this.pages.length > 1
-      ? `${this.viewContext}    ${this.currentPage + 1}/${this.pages.length}`
+    const context = pages.length > 1
+      ? `${this.viewContext}    ${this.currentPage + 1}/${pages.length}`
       : this.viewContext;
     await this.sendText(page.join('\n'), context);
   }
@@ -298,9 +327,13 @@ export class GlassesRenderer {
    */
   private async sendText(text: string, context = this.viewContext): Promise<void> {
     const generation = this.sessionGeneration;
-    const pending = this.sendQueue.catch(() => undefined)
-      .then(() => this.sendTextNow(text, context, generation));
-    this.sendQueue = pending.catch(() => undefined);
+    this.readySuperseded = true;
+    return this.enqueue(() => this.sendTextNow(text, context, generation));
+  }
+
+  private enqueue<T>(write: () => Promise<T>): Promise<T> {
+    const pending = this.sendQueue.then(write);
+    this.sendQueue = pending.then(() => undefined, () => undefined);
     return pending;
   }
 
@@ -308,7 +341,8 @@ export class GlassesRenderer {
   private async sendTextNow(text: string, context: string, generation: number): Promise<void> {
     if (generation !== this.sessionGeneration) return;
     if (!this.initialized) {
-      await this.init();
+      // A failed startup can recover via a complete text page rebuild.
+      await this.init().catch(() => false);
       if (generation !== this.sessionGeneration) return;
     }
 
@@ -337,7 +371,7 @@ export class GlassesRenderer {
   /** One attempt: lightweight update, falling back to a full rebuild. */
   private async trySend(text: string, context: string, generation: number): Promise<boolean> {
     if (generation !== this.sessionGeneration) return false;
-    if (this.onReadyPage) return this.rebuild(text, context, generation);
+    if (!this.initialized || this.onReadyPage) return this.rebuild(text, context, generation);
     if (this.appliedContext !== context) {
       if (generation !== this.sessionGeneration) return false;
       const contextOk = await this.bridge.textContainerUpgrade(

@@ -57,6 +57,7 @@ describe('input capture', () => {
     expect(renderer.pageCount).toBe(0);
     releaseContext(true);
     await Promise.all([first, queued, reset]);
+    expect(renderer.pageCount).toBe(0);
     const bodies = textContainerUpgrade.mock.calls
       .map(([upgrade]) => upgrade)
       .filter((upgrade) => upgrade.containerName === 'main')
@@ -143,6 +144,7 @@ describe('input capture', () => {
     const renderer = new GlassesRenderer(bridge);
 
     await renderer.init({ ready: true });
+    expect(renderer.readyImageShown).toBe(false);
     const initial = createStartUpPageContainer.mock.calls[0][0];
     expect(validateEvenHubPageContainer(initial)).toEqual({ valid: true });
     expect(initial.textObject).toHaveLength(1);
@@ -179,6 +181,60 @@ describe('input capture', () => {
     expect(validateEvenHubPageContainer(page)).toEqual({ valid: true });
     expect(page.textObject?.[0]).toMatchObject({ content: 'Hold to ask', isEventCapture: 1 });
     expect(page.menuObject?.menuItems).toHaveLength(5);
+  });
+
+  it('recovers a rejected create with a preview-only note cue and an acknowledged orbit', async () => {
+    const { bridge, createStartUpPageContainer, rebuildPageContainer } = makeFakeBridge();
+    createStartUpPageContainer.mockRejectedValue(new Error('already open'));
+    bridge.updateImageRawData = async () => ImageRawDataUpdateResult.success;
+    const renderer = new GlassesRenderer(bridge);
+    expect(await renderer.init({ ready: true, preview: true })).toBe(true);
+    expect(rebuildPageContainer.mock.calls[0][0].textObject?.[0]?.content).toBe('Send a note');
+    expect(renderer.readyImageShown).toBe(true);
+    await renderer.displayText('Meet at the west entrance', 'Note');
+    expect(renderer.readyImageShown).toBe(false);
+  });
+
+  it('serializes reset behind the image but releases it if the image never acknowledges', async () => {
+    vi.useFakeTimers();
+    try {
+      const { bridge, rebuildPageContainer } = makeFakeBridge();
+      let release!: (value: ImageRawDataUpdateResult) => void;
+      const image = new Promise<ImageRawDataUpdateResult>(resolve => { release = resolve; });
+      bridge.updateImageRawData = vi.fn(() => image);
+      const renderer = new GlassesRenderer(bridge);
+      const ready = renderer.init({ ready: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(bridge.updateImageRawData).toHaveBeenCalledOnce();
+      const reset = renderer.resetSession();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(rebuildPageContainer).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
+      await Promise.all([ready, reset]);
+      expect(rebuildPageContainer.mock.lastCall?.[0].textObject?.[1].content).toBe('Session changed');
+      release(ImageRawDataUpdateResult.success);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(renderer.readyPageActive).toBe(false);
+      expect(renderer.readyImageShown).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not expose pages from a failed initial note on a later swipe', async () => {
+    const { bridge, rebuildPageContainer } = makeFakeBridge();
+    const renderer = new GlassesRenderer(bridge);
+    await renderer.init({ ready: true });
+    rebuildPageContainer.mockResolvedValue(false);
+    const first = renderer.displayText('private note '.repeat(60), 'Note');
+    const swipe = renderer.nextPage();
+    expect(renderer.pageCount).toBe(0);
+    await expect(first).rejects.toThrow();
+    await swipe;
+    rebuildPageContainer.mockClear().mockResolvedValue(true);
+    await renderer.nextPage();
+    expect(rebuildPageContainer).not.toHaveBeenCalled();
+    expect(renderer.pageCount).toBe(0);
   });
 
   it('keeps all answer lines across page boundaries and clears paging on status', async () => {
