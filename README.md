@@ -25,39 +25,34 @@ For the full plan and design see [`planning.md`](planning.md) and [`architecture
 
 <table>
   <tr>
-    <td valign="top"><img src="ci-glasses-app/assets/screenshots/02-hud-ready.png" alt="Even Realities HUD ready state" width="420"><p align="center">Even Realities HUD ready state</p></td>
-    <td valign="top"><img src="ci-glasses-app/assets/screenshots/03-settings.png" alt="Even Realities settings" width="420"><p align="center">Even Realities settings</p></td>
-    <td valign="top"><img src="ci-glasses-app/assets/screenshots/06-chat-with-response.png" alt="Chat response displayed in the glasses app" width="420"><p align="center">Chat response displayed in the glasses app</p></td>
+    <td valign="top"><img src="ci-glasses-app/assets/screenshots/01-home.png" alt="CI Companion Home in the Even Hub simulator" width="420"><p align="center">Home</p></td>
+    <td valign="top"><img src="ci-glasses-app/assets/screenshots/02-ask.png" alt="Ask with typed input and a phone preview of the HUD" width="420"><p align="center">Ask</p></td>
+    <td valign="top"><img src="ci-glasses-app/assets/screenshots/04-action-review.png" alt="Phone preview of an illustrative action request" width="420"><p align="center">Action review preview</p></td>
   </tr>
 </table>
 
+The CI Companion phone WebView has **Home**, **Ask**, and **Settings**. Home distinguishes current Ask from planned Today and Go features and the separate native Even Terminal mode. Ask accepts a typed question or audio from the phone mic or G2 touchbar. A configured service can stream an answer to the G2 display and the phone's **Glasses preview**.
 
-The CI Companion phone WebView — the control surface paired with the G2 glasses. Voice-first: tap the mic or long-press the G2 touchbar, and answers stream onto the glasses HUD (mirrored in the **Glasses display** preview).
+It uses the [Companion Intelligence design system](https://github.com/companionintelligence/CI-Common/tree/main/styles) with a dark phone surface and a monochrome G2-style preview. The images above are phone WebView captures from the Even Hub simulator and show the production Vite build. They are not physical G2 photos or proof of a live backend. The action request is illustrative and cannot approve a real action.
 
-It ships on the [Companion Intelligence design system](https://github.com/companionintelligence/CI-Common/tree/main/styles) — sage `--primary` (`#c5e8dc`), Manrope. As a heads-up display it is **dark-only**: a single surface pinned to `color-scheme: dark`, tuned for the Even Realities G2 phosphor aesthetic. There is no light theme by design, so every screen below is captured on the one dark surface.
+The simulator's direct glasses screenshot endpoint currently returns a solid green frame. We removed those unusable files from the store asset set; verify the HUD on a packaged beta and the actual glasses before public review.
 
-The WebView has two tabs — **Chat** and **Settings** — plus two HUD overlays (permission prompts, mid-stream frames) that only render inside the native Even Hub runtime. Screens below are captured headlessly from the production Vite build (`npm run build` + serve), so they reflect exactly what ships.
+### Ask
 
-### Chat
+The empty state offers general starter questions, a typed composer, phone microphone, and G2 touchbar instructions. The phone preview mirrors successful HUD writes; the status bar distinguishes the Even app bridge from a live answer.
 
-The default tab and landing surface. Shows the CI Companion mark, quick-prompt suggestion chips (_What time is it?_, _Quick weather_, _Read me my next event_, _Set a 5-min timer_, _Define a word_), the live **Glasses display** preview that mirrors the G2 HUD, and the mic dock at the bottom. The status bar reports glasses-connection state and the active model.
-
-<img src="docs/ui/glasses-chat-dark.png" alt="CI Companion — Chat tab: CI mark, quick-prompt chips, glasses-display preview, and mic dock on the dark HUD surface" width="380">
+<img src="ci-glasses-app/assets/screenshots/02-ask.png" alt="CI Companion Ask tab in the Even Hub simulator" width="380">
 
 ### Settings
 
-The configuration tab. The **Account** card offers **Sign in with Companion Intelligence** (CI-Portal OIDC) and shows the signed-in identity; the **CI-Hub** card is a one-tap quick-connect (Ollama / Hermes / OpenClaw) derived from your Hub base URL. Below them, the **AI Backend** card selects the Backend Kind (Local LLM, OpenAI-like, Claude Code, Codex CLI, OpenClaw) and holds Backend URL, API Key, Model, API Mode, and Streaming, followed by the **System Prompt**, **Speech-to-Text**, **Text-to-Speech**, and **Reset** sections. Token/session state persists through device-backed bridge storage (localStorage in the simulator). The sage `--primary` accent marks the active tab and the selected backend card.
+The **Account** section offers Companion Intelligence sign-in. The **CI-Hub** section provides local quick-connect presets; the **AI Backend** section selects the routed target. The Settings screen does not claim a working route until Test Connection receives an authenticated response. Token/session state persists through device-backed bridge storage (localStorage in the simulator).
 
-<img src="docs/ui/glasses-settings-dark.png" alt="CI Companion — Settings tab: Account sign-in (Sign in with Companion Intelligence) and CI-Hub quick-connect presets on Companion teal-navy cards" width="380">
+<img src="ci-glasses-app/assets/screenshots/03-settings.png" alt="CI Companion Settings in the Even Hub simulator" width="380">
 
-### HUD overlays (native runtime only)
+### Action review
 
-Two more surfaces render on top of the Chat tab but **cannot be captured headlessly** — they are gated on the live Even Hub SDK bridge (`waitForEvenAppBridge`), which only resolves inside the Even Hub app or its simulator:
+Hub-routed coding agents can ask for permission. On the G2, double-tap approves an active prompt and a single tap denies. The phone preview above uses the simulator's `?screen=prompt` illustration and cannot approve a real tool call. A live approval needs an owner-scoped Hub, an agent request, and a packaged device test.
 
-- **Permission prompt** (`?screen=prompt`) — the approve/deny card the HUD shows when a hub-routed agent (Claude Code / Codex / OpenClaw) requests a tool. Ring double-tap approves, single-tap denies (deliberate: an accidental brush of the touchbar must never approve an agent action).
-- **Mid-stream frame** (`?screen=stream`) — a live answer streaming onto the G2 display, which additionally needs a reachable AI backend.
-
-In a plain headless browser the bridge never resolves, so both deep-links fall through to the Chat tab shown above. These are documented here rather than screenshotted so nothing on this page is fabricated; capture them from the Even Hub simulator when a HUD reference is needed.
 
 ---
 

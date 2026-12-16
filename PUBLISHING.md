@@ -170,7 +170,7 @@ npm exec --yes --package=@evenrealities/evenhub-cli@0.3.1 -- evenhub testers add
 Replace `phone@example.com` with the account email shown in the phone app.
 
 In the [developer portal](https://hub.evenrealities.com/hub), fill or review
-the listing from [`docs/store-listing.md`](docs/store-listing.md): six
+the listing from [`docs/store-listing.md`](docs/store-listing.md): four
 screenshots from `ci-glasses-app/assets/screenshots/` in order, icon artwork,
 developer contact, privacy policy URL, permission details, and release notes.
 An approved, published, or in-review listing may require the portal's review
@@ -228,8 +228,8 @@ git push --tags
 - [ ] "Sign in with Companion Intelligence" (CI-Portal OIDC) reaches the packaged Portal issuer and authenticates the owner to the Bridge; the catalog Bridge runs in Portal-only mode, so signed-out/static API-key requests must fail
 - [ ] CI-Hub quick-connect fills a valid Ollama/Hermes/OpenClaw backend from a Hub base URL
 - [ ] Manually smoke-tested in the Even Hub simulator against at least one live backend (recommend Ollama)
-- [x] Recapture phone screenshots `01`, `03`, and `06` from the 0.5.4 production Vite build in the simulator; compare HUD frames `02`, `04`, and `05` against fresh simulator captures
-- [ ] Compare all six listing screenshots with the packaged beta before public review, including `04` after the prompt HUD fix
+- [x] Capture four current phone WebView screens from the production Vite build in the simulator; remove unusable green HUD frames
+- [ ] Compare all four listing screenshots with the packaged beta before public review, including the illustrative action review
 - [ ] Privacy policy URL and all portal listing fields accepted by the publisher portal
 - [ ] Root double-tap shows Even Hub's system exit confirmation on G2; active permission prompt still approves
 - [ ] 0.5.4 packaged beta checks and screenshot review recorded with package digest, phone, G2 firmware and Even Hub version
@@ -364,27 +364,22 @@ phone microphone and exceeds the current CLI tagline limit.
 - `icon-512.png`, `icon-192.png`, `icon-128.png`, `icon-64.png` — derived sizes
 - `icon-512.png` is also bundled inside the `.ehpk` at `dist/icon.png`
 
-**Screenshots** (in `ci-glasses-app/assets/screenshots/`) — phone frames
-`01`, `03`, and `06` were recaptured 2026-12-15 from the 0.5.4 production Vite
-build in Even Hub simulator 0.7.3. Fresh HUD captures `02`, `04`, and `05`
-matched the existing RGBA files pixel for pixel in that build and were retained.
-`06` streams a fixed answer from a local deterministic OpenAI-compatible mock;
-it is not a live backend result. These screenshots are simulator evidence only,
-not packaged beta or G2 hardware evidence. The old `07-beta1-settings.png` is
-gone because it showed a private Tailscale address. Preview HUD PNGs against a
-dark background or inspect their alpha channel; transparent pixels can
-otherwise appear as a solid green frame.
+**Screenshots** (in `ci-glasses-app/assets/screenshots/`) — four phone WebView
+frames captured 2026-12-16 from the current production Vite build in Even Hub
+simulator 0.7.3. The direct simulator glasses endpoint returned a solid
+`#00ff00` frame, so no direct HUD frame is included. The phone's HUD preview is
+part of the app UI; the action request in `04` is a synthetic example and cannot
+approve a real tool call. These captures do not prove a packaged beta, live
+backend, or physical G2 behavior.
 
 | File | What it shows | Source |
 |---|---|---|
-| `01-empty-quick-actions.png` | Empty Chat tab — CI mark, "Ready when you are" hero, quick-action chips, "Connected to Even G2" pill, GLASSES DISPLAY pane, mic dock | simulator webview |
-| `02-hud-ready.png` | G2 HUD showing "CI Companion ready" startup status | simulator glasses |
-| `03-settings.png` | Settings tab — Account ("Sign in with Companion Intelligence") and CI-Hub quick-connect (Assistant / Ollama / Hermes / OpenClaw / Memory) | simulator webview |
-| `04-hud-prompt.png` | Permission-prompt card on the HUD — tool name, summary, tap/double-tap footer | simulator glasses |
-| `05-hud-stream.png` | A streamed answer paginated on the HUD | simulator glasses |
-| `06-chat-with-response.png` | Full webview after a streamed answer: user bubble, assistant bubble, live GLASSES DISPLAY preview | simulator webview |
+| `01-home.png` | Home front door with current and planned feature states | simulator phone WebView |
+| `02-ask.png` | Ask starter questions, typed fallback, microphone control, and phone HUD preview | simulator phone WebView |
+| `03-settings.png` | Account sign-in and local Hub setup | simulator phone WebView |
+| `04-action-review.png` | Illustrative agent permission card in the phone HUD preview | simulator phone WebView |
 
-To recapture, run the simulator against a built app (`npm run build && npm run preview -- --port 5173`) with `--automation-port 9898` and fetch `/api/screenshot/{glasses,webview}` (one fresh simulator launch per shot; the webview snapshot only works while the window is frontmost). Sizes are 1200×1544 (webview) and 576×288 (glasses). **Give each webview shot a long settle (15–22 s after launch).** The splash is dismissed by a CSS animation, and with the window backgrounded the WebView throttles it, so a shorter wait can capture the splash mid cross-fade (seen while producing this set). Also look at every image before committing it: a screenshot of an unstyled page still looks like "a screenshot".
+To recapture, run the simulator against a built app (`npm run build && npm run preview -- --port 5173`) with `--automation-port 9898` and fetch `/api/screenshot/webview` (one fresh simulator launch per shot; the WebView snapshot only works while its window is frontmost). Phone frames are 1200×1544. Give each shot a long settle after launch, then inspect the actual PNG before committing it.
 
 **Optional extras** (capture only if you want extra polish):
 - agent-hub terminal output (for the developer story)
@@ -392,10 +387,11 @@ To recapture, run the simulator against a built app (`npm run build && npm run p
 
 ### How the screenshots were captured
 
-The app supports three URL-param **demo bootstraps** wired into [Main.ts](ci-glasses-app/src/Main.ts) — used only for screenshot capture and dev, no production overhead:
+The app supports URL-param **demo bootstraps** wired into [Main.ts](ci-glasses-app/src/Main.ts). They select existing screens for simulator capture; only `prompt` supplies synthetic content:
 
 | URL | Effect |
 |---|---|
+| `?screen=ask` | Open the empty Ask tab without sending a request |
 | `?screen=settings` | Open the Settings tab on load |
 | `?screen=prompt` | Render a synthetic permission-prompt card on the HUD on load |
 | `?screen=stream&q=<text>&baseUrl=<url>&model=<name>` | Fire a real chat request through the configured backend on load |
@@ -412,8 +408,7 @@ cd ci-glasses-app && npm run dev
 node_modules/@evenrealities/sim-darwin-arm64/bin/evenhub-simulator \
   --automation-port 9898 \
   "http://localhost:5173/?screen=stream&q=Hello&baseUrl=http://<LAN-IP>:8787&model=qwen2.5:0.5b"
-# 5) Capture screenshots:
-curl -o glasses.png http://localhost:9898/api/screenshot/glasses
+# 5) Capture the phone WebView:
 curl -o webview.png http://localhost:9898/api/screenshot/webview
 ```
 

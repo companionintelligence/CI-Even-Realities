@@ -394,7 +394,7 @@ async function main(): Promise<void> {
       };
       const demoCard = {
         tool: 'Bash',
-        summary: 'Run `git push origin main` from /repo/ci-server?',
+        summary: 'Run `npm test` in /repo/companion?',
       };
       await renderer.displayPromptCard(demoCard);
       chatView.updateGlassesPreview(formatPromptCard(demoCard), 'ACTION / REVIEW');

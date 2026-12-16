@@ -76,7 +76,8 @@ describe('HomeView G2 front door', () => {
     const openMemory = vi.fn();
     const home = new HomeView(container, vi.fn(), openSettings, openMemory);
     const memoryButton = [...container.querySelectorAll<HTMLButtonElement>('.home-moment__action')]
-      .find((button) => button.textContent?.includes('Memory'))!;
+      .find((button) => button.textContent?.includes('Memory'));
+    if (!memoryButton) throw new Error('Memory handoff missing');
 
     memoryButton.click();
     expect(openSettings).toHaveBeenCalledOnce();

@@ -65,8 +65,9 @@ const CHARS_PER_LINE    = Math.floor(DISPLAY_WIDTH_PX / (FONT_SIZE_PX * 0.55)); 
 
 The front door is a **phone WebView screenshot** from the desktop Even Hub
 simulator. Its top `Even app ready` label and `IN EVEN APP` badge refer to the
-simulated bridge. The four cards distinguish the current Ask flow, a planned
-Today view, the separate Scan phone app, and native Even Terminal. This is not a
+simulated bridge. The five cards distinguish the current Ask flow, a Memory
+route handoff after an authenticated capability check, planned Today and Go
+views, and native Even Terminal. This is not a
 physical G2 acceptance result.
 
 ![Companion HUD prompt preview in the Even Hub simulator](ui/g2-hud-phone-preview.png)
@@ -78,7 +79,7 @@ versus single-tap deny mapping. The simulator's glasses screenshot endpoint
 returns a solid green frame on both this branch and unchanged main, so the
 physical glasses layout still needs checking.
 
-The phone's Today/Ask/Place + Go/Agents front door labels planned routes and
+The phone's Today/Ask/Remember/Go/Agents front door labels planned routes and
 native Even Terminal separately. The five-item glasses menu gives read-only
 status and setup guidance; it does not make planned data routes live.
 

@@ -47,8 +47,9 @@ describe('ChatView typed fallback', () => {
     const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
     const send = vi.fn();
     chat.onQuickActionPicked(send);
-    const input = container.querySelector<HTMLTextAreaElement>('.chat-view__input')!;
-    const button = container.querySelector<HTMLButtonElement>('.chat-view__send')!;
+    const input = container.querySelector<HTMLTextAreaElement>('.chat-view__input');
+    const button = container.querySelector<HTMLButtonElement>('.chat-view__send');
+    if (!input || !button) throw new Error('typed composer missing');
 
     expect(button.disabled).toBe(true);
     input.value = '  What did I save about the museum?  ';
@@ -68,8 +69,9 @@ describe('ChatView typed fallback', () => {
   it('keeps drafts private across account switches and pauses send while recording', () => {
     const container = document.createElement('div');
     const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
-    const input = container.querySelector<HTMLTextAreaElement>('.chat-view__input')!;
-    const button = container.querySelector<HTMLButtonElement>('.chat-view__send')!;
+    const input = container.querySelector<HTMLTextAreaElement>('.chat-view__input');
+    const button = container.querySelector<HTMLButtonElement>('.chat-view__send');
+    if (!input || !button) throw new Error('typed composer missing');
     input.value = 'private draft';
     input.dispatchEvent(new Event('input'));
     chat.setMicState('recording');
