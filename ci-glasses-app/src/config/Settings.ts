@@ -100,16 +100,16 @@ export interface BackendConfig {
 }
 
 const STORAGE_KEY = 'ci-glasses-config';
+export const CES_BRIDGE = 'https://ci-glasses-bridge-ces-g2-demo-hub-x.ci0.pw';
+export const CES_WHISPER_MODEL = 'Systran/faster-whisper-tiny';
 
 const DEFAULT_CONFIG: BackendConfig = {
-  // Stay OpenAI-compatible by default so a fresh install with a user's
-  // existing key/URL "just works" without setting up the hub. Users who
-  // run the agent-hub override Backend URL + Backend Kind in Settings.
-  baseUrl: 'http://localhost:8080',
-  apiKey: 'ci-local-key',
+  // Private staging beta. The installed Bridge requires an owner token.
+  baseUrl: CES_BRIDGE,
+  apiKey: '',
   model: 'ci-companion',
-  backendKind: 'openai',
-  apiMode: 'auto',
+  backendKind: 'local-llm',
+  apiMode: 'completions',
   systemPrompt:
     "You are a personal companion assistant. Respond concisely — answers will be displayed on smart glasses.",
   streaming: true,
@@ -127,9 +127,7 @@ const DEFAULT_CONFIG: BackendConfig = {
   oidcClientId: 'ci-even',
   oidcScope: 'openid email profile offline_access',
 
-  // Canonical CI-Hub base. Service presets (agent-hub on :8787) derive from
-  // this host (see config/HubPresets.ts).
-  hubBaseUrl: 'http://localhost',
+  hubBaseUrl: CES_BRIDGE,
 
   // Memory-augmented chat is opt-in: it only works once the user's agent-hub
   // is connected to a CI-Server, so a fresh install keeps it off.

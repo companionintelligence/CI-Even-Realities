@@ -76,7 +76,7 @@ describe('OidcClient', () => {
     const client = new OidcClient(CONFIG, memStorage(), fetchMock as unknown as typeof fetch);
     await expect(client.refresh('stored-refresh-token', BINDING)).rejects.toThrow(/HTTPS OIDC endpoint/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: 'error' });
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: 'error', credentials: 'omit' });
   });
 
   it.each([
@@ -271,6 +271,7 @@ describe('OidcClient', () => {
       if (url.includes('/oauth2/token')) {
         expect(String(init?.body)).toContain('grant_type=refresh_token');
         expect(init?.redirect).toBe('error');
+        expect(init?.credentials).toBe('omit');
         return jsonResponse({ access_token: 'at-new', expires_in: 3600 });
       }
       throw new Error('unexpected');

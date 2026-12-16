@@ -18,8 +18,8 @@
     },
     {
       "name": "network",
-      "desc": "Sign in with Companion Intelligence. Chat and voice require a separately declared Agent Hub origin in the package.",
-      "whitelist": ["https://hub.companionintel.com"]
+      "desc": "Sign in to staging Portal and use your CES G2 Demo Hub for chat and speech transcription.",
+      "whitelist": ["https://hub.companionintel.com", "https://ci-glasses-bridge-ces-g2-demo-hub-x.ci0.pw"]
     }
   ],
   "supported_languages": ["en"]

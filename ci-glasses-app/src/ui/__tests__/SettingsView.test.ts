@@ -49,6 +49,37 @@ describe('SettingsView account mode', () => {
     expect(auth.applyConfig).toHaveBeenCalled();
   });
 
+  it('starts PKCE in the app for Safari and keeps failed callbacks out of the UI', async () => {
+    const settings = new Settings();
+    const auth: AuthPanel = {
+      isSignedIn: () => false,
+      getIdentity: () => ({}),
+      signIn: vi.fn(),
+      redirectFailed: () => true,
+      createSignInLink: vi.fn(async () => 'https://hub.companionintel.com/?state=one'),
+      signOut: vi.fn(),
+      completeManual: vi.fn(async () => { throw new Error('private-code'); }),
+      applyConfig: vi.fn(),
+    };
+    new SettingsView(document.body, settings, {} as ApiAdapter, auth);
+    expect(document.body.textContent).toContain('Sign-in didn’t finish');
+    expect(auth.createSignInLink).not.toHaveBeenCalled();
+    button('Create sign-in link').click();
+    const link = document.querySelector<HTMLInputElement>('[aria-label="Private sign-in link"]');
+    if (!link) throw new Error('Missing sign-in link');
+    await vi.waitFor(() => expect(link.value).toContain('state=one'));
+    expect(link.readOnly).toBe(true);
+    expect(auth.signIn).not.toHaveBeenCalled();
+    const input = document.querySelector<HTMLInputElement>('[placeholder="Paste return address"]');
+    if (!input) throw new Error('Missing redirect input');
+    expect(input.type).toBe('password');
+    input.value = '?code=private-code&state=one';
+    button('Complete sign-in').click();
+    await vi.waitFor(() => expect(input.value).toBe(''));
+    expect(auth.completeManual).toHaveBeenCalledWith('?code=private-code&state=one');
+    expect(document.body.textContent).not.toContain('private-code');
+  });
+
   it('shows a collapsed staging origin check without exposing callback values or credentials', async () => {
     history.replaceState(null, '', '/?code=private-code&state=private-state#private-fragment');
     const settings = new Settings();

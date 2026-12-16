@@ -101,7 +101,7 @@ export async function authedFetch(
   const request = (value: string | undefined) => {
     assertCurrent();
     const init = buildInit(value);
-    return fetch(url, { ...init, redirect: init.redirect === 'manual' ? 'manual' : 'error' });
+    return fetch(url, { ...init, credentials: 'omit', redirect: init.redirect === 'manual' ? 'manual' : 'error' });
   };
   const res = await request(bearer);
   assertCurrent();

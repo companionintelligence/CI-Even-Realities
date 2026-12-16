@@ -26,7 +26,7 @@ import {
 } from '@evenrealities/even_hub_sdk';
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
 
-import { Settings, type BackendKind } from './config/Settings.ts';
+import { Settings, CES_BRIDGE, CES_WHISPER_MODEL, type BackendKind } from './config/Settings.ts';
 import { launchConfig } from './config/LaunchOverrides.ts';
 import { ApiAdapter } from './ai/ApiAdapter.ts';
 import { MicCapture } from './audio/MicCapture.ts';
@@ -114,13 +114,14 @@ async function main(): Promise<void> {
   }
 
   // Complete an in-flight redirect login before anything sends a request.
+  let redirectFailed = false;
   if (OidcClient.isCallback(window.location.search)) {
     try {
       const tokens = await oidcClient.completeLoginFromRedirect(window.location.search);
       await authStore.signIn(tokens);
       settings.set({ authMode: 'oidc' });
-    } catch (e) {
-      console.error('OIDC sign-in failed:', e);
+    } catch {
+      redirectFailed = true;
     } finally {
       // Strip code/state so a reload can't replay the (already consumed) code.
       window.history.replaceState(
@@ -135,7 +136,10 @@ async function main(): Promise<void> {
   const authPanel: AuthPanel = {
     isSignedIn: () => authStore.isSignedIn(),
     getIdentity: () => authStore.getIdentity(),
+    redirectFailed: () => redirectFailed,
+    createSignInLink: () => oidcClient.createAuthorizeUrl(),
     signIn: async () => {
+      redirectFailed = false;
       applyOidcSettings();
       await oidcClient.redirectToLogin();
     },
@@ -153,6 +157,7 @@ async function main(): Promise<void> {
       applyOidcSettings();
       const tokens = await oidcClient.completeLoginFromRedirect(input);
       await authStore.signIn(tokens);
+      redirectFailed = false;
       settings.set({ authMode: 'oidc' });
       refreshTokenProvider();
     },
@@ -324,7 +329,7 @@ async function main(): Promise<void> {
   // The `prompt` variant fires after the SDK bridge is ready (below).
   const params = new URLSearchParams(window.location.search);
   const screen = params.get('screen');
-  if (screen === 'settings') showSettings();
+  if (redirectFailed || screen === 'settings') showSettings();
   else if (screen === 'ask' || screen === 'prompt' || screen === 'stream') showChat();
 
   // Even can start the WebView offscreen, where animations are paused.
@@ -582,7 +587,8 @@ async function main(): Promise<void> {
       const audioBuffer = await capture.mic.stopCapture();
       assertTurnBindingCurrent(capture.binding, settings, tokenProvider);
       const cfg = settings.get();
-      const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, undefined, capture.binding.provider, cfg.authMode,
+      const model = cfg.baseUrl === CES_BRIDGE ? CES_WHISPER_MODEL : undefined;
+      const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, model, capture.binding.provider, cfg.authMode,
         () => isTurnBindingCurrent(capture.binding, settings, tokenProvider));
       userText = await whisper.transcribe(audioBuffer, 'wav');
       assertTurnBindingCurrent(capture.binding, settings, tokenProvider);

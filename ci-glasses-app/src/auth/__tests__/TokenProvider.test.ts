@@ -16,7 +16,7 @@ describe('authedFetch', () => {
     const res = await authedFetch(provider, 'fallback', secureUrl, 'oidc', initFor);
     expect(res.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledWith(secureUrl, {
-      headers: { Authorization: 'Bearer tok-1' }, redirect: 'error',
+      headers: { Authorization: 'Bearer tok-1' }, redirect: 'error', credentials: 'omit',
     });
   });
 

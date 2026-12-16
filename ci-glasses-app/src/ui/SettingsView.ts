@@ -22,6 +22,8 @@ export interface AuthPanel {
   getIdentity(): { name?: string; email?: string };
   /** Begin the redirect login (navigates the WebView to CI-Portal). */
   signIn(): Promise<void>;
+  redirectFailed?(): boolean;
+  createSignInLink?(): Promise<string>;
   signOut(): Promise<void>;
   /** Manual fallback: finish sign-in from a pasted redirect URL or code. */
   completeManual(input: string): Promise<void>;
@@ -276,6 +278,8 @@ export class SettingsView {
       status.textContent = `✓ Signed in${id.name ? ` as ${id.name}` : ''}${
         id.email && id.email !== id.name ? ` (${id.email})` : ''
       }`;
+    } else if (auth.redirectFailed?.()) {
+      status.textContent = 'Sign-in didn’t finish. Check your staging account and try again, or sign in with Safari below.';
     } else {
       status.textContent = cfg.authMode === 'oidc'
         ? 'Not signed in — Companion sign-in is required.'
@@ -341,14 +345,57 @@ export class SettingsView {
       const manualWrap = document.createElement('details');
       manualWrap.className = 'settings-details';
       const manualSummary = document.createElement('summary');
-      manualSummary.textContent = 'Paste redirect result (manual fallback)';
+      manualSummary.textContent = 'Sign in with Safari';
       manualWrap.appendChild(manualSummary);
+
+      if (auth.createSignInLink) {
+        const hint = document.createElement('p');
+        hint.textContent = 'Copy a sign-in link and open it in Safari on this iPhone. After signing in, copy the full return address from Safari and paste it here within 10 minutes. Keep both links private.';
+        const start = document.createElement('button');
+        start.className = 'btn btn--secondary';
+        start.textContent = 'Create sign-in link';
+        const link = document.createElement('input');
+        link.className = 'settings-input';
+        link.readOnly = true;
+        link.hidden = true;
+        link.setAttribute('aria-label', 'Private sign-in link');
+        link.addEventListener('click', () => link.select());
+        start.addEventListener('click', async () => {
+          if (!auth.createSignInLink) return;
+          start.disabled = true;
+          try {
+            if (!link.value) {
+              this.settings.set({ authMode: 'oidc' });
+              this.invalidateConnection();
+              auth.applyConfig();
+              link.value = await auth.createSignInLink();
+              link.hidden = false;
+              start.textContent = 'Copy sign-in link';
+            } else {
+              await navigator.clipboard.writeText(link.value);
+              start.textContent = 'Copied. Open Safari';
+            }
+          } catch {
+            if (link.value) {
+              link.select();
+              hint.textContent = 'Copy the selected link manually and open it in Safari. Paste the full return address below.';
+            } else {
+              hint.textContent = 'Couldn’t start sign-in. Check Portal access and try again.';
+            }
+          } finally {
+            start.disabled = false;
+          }
+        });
+        manualWrap.append(hint, start, link);
+      }
 
       const manualRow = document.createElement('div');
       manualRow.className = 'settings-row';
       const manualInput = document.createElement('input');
       manualInput.className = 'settings-input';
-      manualInput.placeholder = 'https://…/?code=…&state=…';
+      manualInput.type = 'password';
+      manualInput.autocomplete = 'off';
+      manualInput.placeholder = 'Paste return address';
       const manualBtn = document.createElement('button');
       manualBtn.className = 'btn btn--secondary';
       manualBtn.textContent = 'Complete sign-in';
@@ -360,10 +407,11 @@ export class SettingsView {
           auth.applyConfig();
           await auth.completeManual(manualInput.value.trim());
           this.render();
-        } catch (e) {
+        } catch {
           manualBtn.disabled = false;
+          manualInput.value = '';
           status.className = 'account-status account-status--out';
-          status.textContent = `✗ ${e instanceof Error ? e.message : String(e)}`;
+          status.textContent = 'Sign-in failed. Check the return address or reopen Settings to start again.';
         }
       });
       manualRow.appendChild(manualInput);

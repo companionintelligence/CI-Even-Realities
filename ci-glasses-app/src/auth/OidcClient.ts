@@ -144,6 +144,7 @@ export class OidcClient {
     try {
       const res = await this.fetchImpl(url, {
         headers: { Accept: 'application/json' },
+        credentials: 'omit',
         redirect: 'error',
       });
       if (res.ok) {
@@ -239,7 +240,7 @@ export class OidcClient {
   /** True when the current URL looks like an OIDC redirect callback. */
   static isCallback(search: string): boolean {
     const p = new URLSearchParams(search);
-    return p.has('code') && p.has('state');
+    return (p.has('code') || p.has('error')) && p.has('state');
   }
 
   /**
@@ -334,11 +335,11 @@ export class OidcClient {
         Accept: 'application/json',
       },
       body: body.toString(),
+      credentials: 'omit',
       redirect: 'error',
     });
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      throw new Error(`Token endpoint ${res.status}: ${text.slice(0, 200)}`);
+      throw new Error(`Token endpoint ${res.status}. Check staging enrollment and sign in again.`);
     }
     const json = (await res.json()) as {
       access_token: string;
@@ -371,6 +372,7 @@ export class OidcClient {
       requireHttpsEndpoint(endpoints.userinfo_endpoint);
       const res = await this.fetchImpl(endpoints.userinfo_endpoint, {
         headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+        credentials: 'omit',
         redirect: 'error',
       });
       if (!res.ok) return null;
@@ -391,6 +393,7 @@ export class OidcClient {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ token, client_id: binding.clientId }).toString(),
+        credentials: 'omit',
         redirect: 'error',
       });
     } catch {

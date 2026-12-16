@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { Settings } from '../Settings.ts';
+import { readFileSync } from 'node:fs';
+import { CES_BRIDGE, CES_WHISPER_MODEL, Settings } from '../Settings.ts';
 
 describe('Settings', () => {
   beforeEach(() => {
@@ -7,20 +8,31 @@ describe('Settings', () => {
   });
 
   describe('defaults on a fresh install', () => {
+    it('pins the staging account and the paired Bridge in both network controls', () => {
+      const manifest = JSON.parse(readFileSync('app.json', 'utf8'));
+      const html = readFileSync('index.html', 'utf8');
+      const allow = manifest.permissions.find((entry: { name: string }) => entry.name === 'network');
+      const expected = ['https://hub.companionintel.com', 'https://ci-glasses-bridge-ces-g2-demo-hub-x.ci0.pw'];
+      expect(allow.whitelist).toEqual(expected);
+      expect(html.match(/connect-src ([^;]+)/)?.[1].split(' ')).toEqual(expected);
+      expect(CES_BRIDGE).toBe(expected[1]);
+      expect(CES_WHISPER_MODEL).toBe('Systran/faster-whisper-tiny');
+    });
+
     it('provides sane defaults for every field', () => {
       const cfg = new Settings().get();
-      expect(cfg.baseUrl).toBe('http://localhost:8080');
-      expect(cfg.apiKey).toBe('ci-local-key');
+      expect(cfg.baseUrl).toBe(CES_BRIDGE);
+      expect(cfg.apiKey).toBe('');
       expect(cfg.model).toBe('ci-companion');
-      expect(cfg.backendKind).toBe('openai');
-      expect(cfg.apiMode).toBe('auto');
+      expect(cfg.backendKind).toBe('local-llm');
+      expect(cfg.apiMode).toBe('completions');
       expect(cfg.streaming).toBe(true);
       expect(cfg.storeContext).toBe(true);
       expect(cfg.ttsEnabled).toBe(false);
       expect(cfg.maxHistoryMessages).toBe(20);
       expect(cfg.authMode).toBe('oidc');
       expect(cfg.oidcClientId).toBe('ci-even');
-      expect(cfg.hubBaseUrl).toBe('http://localhost');
+      expect(cfg.hubBaseUrl).toBe(CES_BRIDGE);
       expect(cfg.useMemory).toBe(false);
     });
 
@@ -60,7 +72,7 @@ describe('Settings', () => {
       const settings = new Settings();
       const cfg = settings.get();
       cfg.baseUrl = 'http://mutated:9999';
-      expect(settings.get().baseUrl).toBe('http://localhost:8080');
+      expect(settings.get().baseUrl).toBe(CES_BRIDGE);
     });
 
     it('returns distinct object instances on each call', () => {
@@ -128,7 +140,7 @@ describe('Settings', () => {
       });
       settings.reset();
       const cfg = settings.get();
-      expect(cfg.baseUrl).toBe('http://localhost:8080');
+      expect(cfg.baseUrl).toBe(CES_BRIDGE);
       expect(cfg.model).toBe('ci-companion');
       expect(cfg.useMemory).toBe(false);
       expect(cfg.streaming).toBe(true);
@@ -138,7 +150,7 @@ describe('Settings', () => {
       const settings = new Settings();
       settings.set({ baseUrl: 'http://changed:1' });
       settings.reset();
-      expect(new Settings().get().baseUrl).toBe('http://localhost:8080');
+      expect(new Settings().get().baseUrl).toBe(CES_BRIDGE);
     });
   });
 
@@ -156,7 +168,7 @@ describe('Settings', () => {
     it('falls back to defaults when localStorage holds malformed JSON', () => {
       localStorage.setItem('ci-glasses-config', '{not valid json!!!');
       const cfg = new Settings().get();
-      expect(cfg.baseUrl).toBe('http://localhost:8080');
+      expect(cfg.baseUrl).toBe(CES_BRIDGE);
       expect(cfg.model).toBe('ci-companion');
     });
 
@@ -175,7 +187,7 @@ describe('Settings', () => {
     it('falls back to defaults when localStorage is empty', () => {
       expect(localStorage.getItem('ci-glasses-config')).toBeNull();
       const cfg = new Settings().get();
-      expect(cfg).toMatchObject({ baseUrl: 'http://localhost:8080' });
+      expect(cfg).toMatchObject({ baseUrl: CES_BRIDGE });
     });
 
     it('does not throw when localStorage.getItem throws (private-mode-like failure)', () => {
@@ -184,7 +196,7 @@ describe('Settings', () => {
       });
       try {
         expect(() => new Settings()).not.toThrow();
-        expect(new Settings().get().baseUrl).toBe('http://localhost:8080');
+        expect(new Settings().get().baseUrl).toBe(CES_BRIDGE);
       } finally {
         spy.mockRestore();
       }
