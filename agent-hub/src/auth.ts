@@ -3,13 +3,12 @@
  *
  * Optional CI-Portal OIDC resource-server verification. When enabled, the hub
  * accepts CI-Portal-issued JWTs (alongside the static HUB_TOKEN unless
- * PORTAL_OIDC_ONLY is enabled) as
- * request authentication — the same trust model the rest of the platform uses
+ * PORTAL_OIDC_ONLY is enabled) as request authentication — the same trust model the rest of the platform uses
  * (Hub-side services validate Portal tokens against the Portal JWKS).
  *
  * This is a direct port of CI-Server's `PortalTokenService` verify path: `jose`
- * `createRemoteJWKSet` + `jwtVerify`, checking the `iss` and comma-split `aud`
- * (CI-Portal sets `aud === client_id`). CI-Portal signs with EdDSA.
+ * `createRemoteJWKSet` + `jwtVerify`, checking issuer, audience, expiry, and
+ * EdDSA signature. Strict Bridge mode requires the exact ci-even client token.
  */
 
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey, type KeyLike } from 'jose';
@@ -24,6 +23,8 @@ export interface VerifyResult {
 
 export interface PortalVerifierOptions {
   enabled: boolean;
+  /** Require the exact unaddressed ci-even access-token shape for the Bridge. */
+  strict?: boolean;
   issuer: string;
   jwksUri: string;
   audience: string;
@@ -69,7 +70,25 @@ export class PortalTokenVerifier {
       const { payload } = await jwtVerify(token, this.getKey() as JWTVerifyGetKey, {
         issuer: this.opts.issuer,
         audience: this.audiences,
+        algorithms: ['EdDSA'],
       });
+      // jose validates exp when present; a signed token with no exp would
+      // otherwise remain usable forever. Portal access tokens always have it.
+      if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= Date.now() / 1000) {
+        return { ok: false, error: 'expiration_missing_or_expired' };
+      }
+      if (this.opts.strict) {
+        const aud = payload.aud;
+        const exactAudience = aud === 'ci-even' ||
+          (Array.isArray(aud) && aud.length === 1 && aud[0] === 'ci-even');
+        if (
+          this.audiences.length !== 1 || this.audiences[0] !== 'ci-even' ||
+          !exactAudience || payload['client_id'] !== 'ci-even' ||
+          (payload.azp !== undefined && payload.azp !== 'ci-even')
+        ) {
+          return { ok: false, error: 'not_exact_ci_even_access_token' };
+        }
+      }
       if (payload.sub !== this.opts.subject) {
         return { ok: false, error: 'subject_mismatch' };
       }
@@ -92,6 +111,7 @@ export class PortalTokenVerifier {
 export function makePortalVerifier(cfg: HubConfig): PortalTokenVerifier {
   return new PortalTokenVerifier({
     enabled: cfg.portalOidcEnabled,
+    strict: cfg.portalOidcOnly,
     issuer: cfg.portalIssuer,
     jwksUri: cfg.portalJwksUri,
     audience: cfg.portalAudience,

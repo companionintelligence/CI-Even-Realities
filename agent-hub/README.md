@@ -65,7 +65,7 @@ AGENT_KIND=openai DOWNSTREAM_URL=https://api.openai.com DOWNSTREAM_API_KEY=sk-..
 | `OPENCLAW_TOKEN` | *(empty)* | Bearer for the Gateway |
 | `AGENT_CWD` | `process.cwd()` | Working directory for coding-agent subprocesses |
 | `PORTAL_OIDC_ENABLED` | `false` | When `true`, accept CI-Portal-issued JWTs (verified via JWKS). Static `HUB_TOKEN` also works unless Portal-only mode is enabled. |
-| `PORTAL_OIDC_ONLY` | `false` | When `true`, reject static and anonymous requests even if `HUB_TOKEN` is set. Startup requires enabled OIDC, a nonempty owner subject, and exactly the `ci-even` audience. Set this to a literal `true` in the protected Bridge container environment. |
+| `PORTAL_OIDC_ONLY` | `false` | When `true`, reject static and anonymous requests even if `HUB_TOKEN` is set. Startup requires enabled OIDC, a nonempty owner subject, and exactly the `ci-even` audience. Verification also requires an expiring EdDSA access token with only the `ci-even` audience and matching `client_id`. Set this to a literal `true` in the protected Bridge container environment. |
 | `PORTAL_OIDC_ISSUER` | `https://hub.ci.computer` (or `CI_CLOUD_URL`) | Expected `iss` claim. |
 | `PORTAL_OIDC_JWKS_URI` | `${issuer}/api/auth/jwks` | JWKS endpoint used to verify EdDSA signatures. |
 | `PORTAL_OIDC_AUDIENCE` | `ci-even` | Allowed `aud` for glasses tokens (CI-Portal sets `aud === client_id`). Keep other clients out unless explicitly needed. |

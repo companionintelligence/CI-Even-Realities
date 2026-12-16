@@ -17,11 +17,20 @@ describe('authedFetch', () => {
     expect(doFetch).toHaveBeenCalledOnce();
   });
 
-  it('falls back to the static key when the provider yields none', async () => {
+  it('does not fall back to a static key when the selected provider yields none', async () => {
     const provider: TokenProvider = { getBearer: async () => undefined };
     let seen: string | undefined;
     await authedFetch(provider, 'the-key', async (b) => {
       seen = b;
+      return new Response(null, { status: 200 });
+    });
+    expect(seen).toBeUndefined();
+  });
+
+  it('uses a static key when no provider is selected', async () => {
+    let seen: string | undefined;
+    await authedFetch(undefined, 'the-key', async (bearer) => {
+      seen = bearer;
       return new Response(null, { status: 200 });
     });
     expect(seen).toBe('the-key');

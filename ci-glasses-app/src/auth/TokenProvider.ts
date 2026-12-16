@@ -4,7 +4,8 @@
  * Abstracts "what bearer token do I send?" so the AI/STT clients don't care
  * whether auth is a static API key or a live OIDC session. `authedFetch`
  * resolves the bearer, performs the request, and — for providers that support
- * it — refreshes once and retries on a 401.
+ * it — refreshes once and retries on a 401. A selected provider is authoritative:
+ * an unavailable OIDC token must never fall back to a saved static key.
  */
 
 import type { AuthStore } from './AuthStore.ts';
@@ -50,11 +51,11 @@ export async function authedFetch(
   fallbackKey: string | undefined,
   doFetch: (bearer: string | undefined) => Promise<Response>
 ): Promise<Response> {
-  let bearer = (await provider?.getBearer()) ?? (fallbackKey || undefined);
+  let bearer = provider ? await provider.getBearer() : (fallbackKey || undefined);
   const res = await doFetch(bearer);
   if (res.status !== 401 || !provider?.onUnauthorized) return res;
   const refreshed = await provider.onUnauthorized();
   if (!refreshed) return res;
-  bearer = (await provider.getBearer()) ?? bearer;
+  bearer = await provider.getBearer();
   return doFetch(bearer);
 }

@@ -521,12 +521,13 @@ describe('router', () => {
     const { privateKey, publicKey } = await generateKeyPair('EdDSA');
     const verifier = new PortalTokenVerifier({
       enabled: true,
+      strict: true,
       issuer: 'https://hub.ci.computer',
       jwksUri: 'https://unused/jwks',
       audience: 'ci-even',
       subject: 'owner-1',
     }, publicKey);
-    const mint = (sub: string, aud = 'ci-even') => new SignJWT({})
+    const mint = (sub: string, aud = 'ci-even') => new SignJWT({ client_id: 'ci-even' })
       .setProtectedHeader({ alg: 'EdDSA' })
       .setIssuer('https://hub.ci.computer')
       .setAudience(aud)

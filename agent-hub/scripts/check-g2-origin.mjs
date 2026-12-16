@@ -34,6 +34,7 @@ function parseOrigin(value) {
 }
 
 function parseWebviewOrigin(value) {
+  if (!value) fail('Set G2_WEBVIEW_ORIGIN to the exact Origin header observed in the phone WebView.');
   if (value === 'null') return value;
   if (!/^[a-z][a-z0-9+.-]*:\/\/[^\s/?#]+$/i.test(value) || /[\r\n]/.test(value)) {
     fail('G2_WEBVIEW_ORIGIN must be the exact Origin header observed in the phone WebView.');
@@ -58,6 +59,7 @@ function expectStatus(label, response, expected) {
 function expectDenied(label, response) {
   if (response.status === 401 || response.status === 403) return;
   if (response.status >= 300 && response.status < 400 && response.headers.has('location')) return;
+  if (response.status >= 500) fail(`${label}: origin or upstream unavailable (HTTP ${response.status}).`);
   fail(`${label}: anonymous request was not denied (HTTP ${response.status}).`);
 }
 
@@ -66,7 +68,7 @@ function expectCors(label, response, origin, method) {
   const headers = response.headers.get('access-control-allow-headers') ?? '';
   const methods = response.headers.get('access-control-allow-methods') ?? '';
   if (
-    (allowed !== origin && allowed !== '*') ||
+    allowed !== origin ||
     !/\bauthorization\b/i.test(headers) ||
     !/\bcontent-type\b/i.test(headers) ||
     !methods.split(',').some((entry) => entry.trim().toUpperCase() === method)
@@ -93,11 +95,18 @@ async function portalToken() {
 
 async function main() {
   const origin = parseOrigin(originInput);
+  const expectedOrigin = parseWebviewOrigin(webviewOrigin);
+  expectDenied('anonymous /healthz', await request(`${origin}/healthz`, {
+    headers: { Origin: expectedOrigin },
+  }));
   const token = await portalToken();
   const health = await request(`${origin}/healthz`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, Origin: expectedOrigin },
   });
   expectStatus('healthz', health, 200);
+  if (health.headers.get('access-control-allow-origin') !== expectedOrigin) {
+    fail('Authenticated health response does not allow the tested WebView origin.');
+  }
   let healthBody;
   try { healthBody = await health.json(); } catch { fail('healthz did not return JSON.'); }
   if (healthBody?.service !== 'ci-glasses-agent-hub') fail('The origin is not the Companion Agent Hub.');
@@ -113,39 +122,34 @@ async function main() {
   }
   console.log('Anonymous chat, speech, and capability access: denied');
 
-  const expectedOrigin = webviewOrigin ? parseWebviewOrigin(webviewOrigin) : undefined;
-  if (expectedOrigin) {
-    for (const [path, method] of [
-      ['/v1/capabilities', 'GET'],
-      ['/v1/chat/completions', 'POST'],
-      ['/v1/audio/transcriptions', 'POST'],
-    ]) {
-      const preflight = await request(`${origin}${path}`, {
-        method: 'OPTIONS',
-        headers: {
-          Origin: expectedOrigin,
-          'Access-Control-Request-Method': method,
-          'Access-Control-Request-Headers': 'Authorization, Content-Type',
-        },
-      });
-      expectStatus(`CORS preflight ${path}`, preflight, 204);
-      expectCors(`CORS preflight ${path}`, preflight, expectedOrigin, method);
-    }
-    console.log('Capability, chat, and speech CORS preflights: OK');
+  for (const [path, method] of [
+    ['/healthz', 'GET'],
+    ['/v1/capabilities', 'GET'],
+    ['/v1/chat/completions', 'POST'],
+    ['/v1/audio/transcriptions', 'POST'],
+  ]) {
+    const preflight = await request(`${origin}${path}`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: expectedOrigin,
+        'Access-Control-Request-Method': method,
+        'Access-Control-Request-Headers': 'Authorization, Content-Type',
+      },
+    });
+    expectStatus(`CORS preflight ${path}`, preflight, 204);
+    expectCors(`CORS preflight ${path}`, preflight, expectedOrigin, method);
   }
+  console.log('Health, capability, chat, and speech CORS preflights: OK');
 
   const capabilities = await request(`${origin}/v1/capabilities`, {
     headers: {
       Authorization: `Bearer ${token}`,
-      ...(expectedOrigin ? { Origin: expectedOrigin } : {}),
+      Origin: expectedOrigin,
     },
   });
   expectStatus('owner capabilities', capabilities, 200);
-  if (expectedOrigin) {
-    const allowed = capabilities.headers.get('access-control-allow-origin');
-    if (allowed !== expectedOrigin && allowed !== '*') {
-      fail('Owner capabilities response does not allow the tested WebView origin.');
-    }
+  if (capabilities.headers.get('access-control-allow-origin') !== expectedOrigin) {
+    fail('Owner capabilities response does not allow the tested WebView origin.');
   }
   let body;
   try { body = await capabilities.json(); } catch { fail('Owner capabilities did not return JSON.'); }

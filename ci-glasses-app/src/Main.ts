@@ -74,10 +74,11 @@ async function main(): Promise<void> {
   let tokenProvider: TokenProvider;
   function refreshTokenProvider(): void {
     const c = settings.get();
+    if (!untrustedBackendOverride) adapter.updateConfig(c);
     tokenProvider =
       untrustedBackendOverride
         ? new StaticKeyProvider(() => '')
-        : c.authMode === 'oidc' && authStore.isSignedIn()
+        : c.authMode === 'oidc'
         ? new OidcTokenProvider(authStore)
         : new StaticKeyProvider(() => settings.get().apiKey);
     adapter.setTokenProvider(tokenProvider);
@@ -121,7 +122,10 @@ async function main(): Promise<void> {
       settings.set({ authMode: 'oidc' });
       refreshTokenProvider();
     },
-    applyConfig: () => oidcClient.updateConfig(oidcConfigFromSettings()),
+    applyConfig: () => {
+      oidcClient.updateConfig(oidcConfigFromSettings());
+      refreshTokenProvider();
+    },
   };
 
   /**

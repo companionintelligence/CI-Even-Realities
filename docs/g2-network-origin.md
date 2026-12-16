@@ -31,6 +31,10 @@ path. See [CI-Engineering #564](https://github.com/companionintelligence/CI-Engi
   membership verdict can be cached for 60 seconds; a Bridge-specific,
   per-request owner-role check and its CORS preflight exemption are still
   required before using a Public web Bridge route.
+- Portal must issue the G2 `ci-even` **access token** as a JWKS-verifiable,
+  expiring JWT with only the `ci-even` audience and matching `client_id`.
+  That issuer change is pending; a phone's OIDC ID token or an opaque access
+  token is not a substitute for the Bridge's Bearer contract.
 
 ## Safe internal CES path
 
@@ -40,7 +44,8 @@ path. See [CI-Engineering #564](https://github.com/companionintelligence/CI-Engi
    the route traverses both Traefik entrypoints with forward auth. Do not
    expose a direct host port, use Private VPN Serve, disable Hub login, or
    make Bridge API paths public.
-2. Merge and deploy the Bridge-specific Traefik forward-auth check first:
+2. Merge and deploy the Portal access-token issuer change and the
+   Bridge-specific Traefik forward-auth check first:
    allow only the official Bridge install host, verify each `ci-even` Bearer
    token, and query the paired organization's current owner role on every
    Bridge request. A generic cached member verdict is insufficient. Permit
@@ -56,24 +61,26 @@ path. See [CI-Engineering #564](https://github.com/companionintelligence/CI-Engi
    Supply credentials through a secured host environment; do not paste them
    into a PR or chat.
 4. Run the host-side preflight against the **Public web app** origin. It
-   requires a mode-0600 file containing an owner `ci-even` access token,
-   checks the TLS endpoint and authenticated service marker, requires denial
-   of anonymous chat/speech/capabilities (an HTTP refusal or Hub login
-   redirect), and checks owner-scoped capabilities and configured STT. It
-   never prints or follows a redirect with the token:
+   requires a mode-0600 file containing an owner `ci-even` access token and
+   the actual `G2_WEBVIEW_ORIGIN` observed on the phone. It checks the TLS
+   endpoint and authenticated service marker, requires denial of anonymous
+   `/healthz`, chat, speech, and capabilities, checks CORS on all four paths,
+   and checks owner-scoped capabilities and configured STT. It never prints or
+   follows a redirect with the token:
 
    ```bash
    cd agent-hub
    G2_AGENT_ORIGIN=https://YOUR-VERIFIED-PUBLIC-WEB-APP-HOST \
      G2_PORTAL_TOKEN_FILE=/path/to/private-token-file \
+     G2_WEBVIEW_ORIGIN=YOUR-OBSERVED-WEBVIEW-ORIGIN \
      G2_REQUIRE_MEMORY=true npm run check:g2-origin
    ```
 
-   The optional `G2_WEBVIEW_ORIGIN` checks CORS preflights for capability,
-   chat, and speech routes, plus the capability response. Obtain the actual
-   WebView `Origin` header from device evidence; using a representative origin
-   is only a server-shape check. The preflight does **not** run STT, inference,
-   phone networking, or physical G2 display checks.
+   The preflight checks CORS preflights for health, capability, chat, and
+   speech routes, plus authenticated health and capability responses. Obtain
+   the actual WebView `Origin` header from device evidence; a representative
+   origin is only a server-shape check. The preflight does **not** run STT,
+   inference, phone networking, or physical G2 display checks.
 5. Verify a stale static Bridge token is rejected, a current owner token
    succeeds, and a valid non-owner token fails at Traefik. Test the selected
    origin from the phone's Even WebView. Add **only** that verified Bridge

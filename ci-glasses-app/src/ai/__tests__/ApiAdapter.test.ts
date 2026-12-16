@@ -99,6 +99,18 @@ describe('ApiAdapter', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ['missing', () => new Response(null, { status: 404 })],
+      ['wrong service', () => new Response(JSON.stringify({ service: 'other' }), { status: 200 })],
+      ['malformed JSON', () => new Response('not-json', { status: 200 })],
+      ['timeout', () => { throw new Error('timeout'); }],
+    ])('fails closed for a Bridge health %s without OPTIONS fallback', async (_label, reply) => {
+      fetchMock.mockImplementation(async () => reply());
+      const result = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'auto' }).testConnection();
+      expect(result.reachable).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it('refreshes an expired Portal bearer once before reporting success', async () => {
       let bearer = 'expired';
       const provider: TokenProvider = {
@@ -111,10 +123,35 @@ describe('ApiAdapter', () => {
           ? capabilities()
           : new Response(null, { status: 401 });
       });
-      const result = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'openai' }, provider).testConnection();
+      const result = await new ApiAdapter({
+        ...BASE_CONFIG, backendKind: 'openai', authMode: 'oidc', oidcClientId: 'ci-even',
+      }, provider).testConnection();
       expect(result.reachable).toBe(true);
       expect(provider.onUnauthorized).toHaveBeenCalledOnce();
       expect(fetchMock.mock.calls).toHaveLength(3);
+    });
+
+    it('requires a Portal session before any Bridge probe despite a saved static key', async () => {
+      const result = await new ApiAdapter({
+        ...BASE_CONFIG, backendKind: 'auto', authMode: 'oidc', oidcClientId: 'ci-even',
+      }).testConnection();
+      expect(result).toMatchObject({ reachable: false, error: expect.stringContaining('Sign in') });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('requires Portal capabilities and never uses a saved static key in OIDC mode', async () => {
+      fetchMock.mockImplementation(async (url: string) => url.endsWith('/healthz')
+        ? health()
+        : capabilities({ auth: 'static' }));
+      const provider: TokenProvider = { getBearer: async () => 'owner-token' };
+      const result = await new ApiAdapter({
+        ...BASE_CONFIG, backendKind: 'auto', authMode: 'oidc', oidcClientId: 'ci-even',
+      }, provider).testConnection();
+      expect(result).toMatchObject({ reachable: false, error: expect.stringContaining('Portal sign-in') });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      for (const [, init] of fetchMock.mock.calls) {
+        expect((init as RequestInit | undefined)?.headers).toEqual({ Authorization: 'Bearer owner-token' });
+      }
     });
 
     it('authenticates and refreshes a health check protected by Hub login', async () => {
@@ -161,6 +198,7 @@ describe('ApiAdapter', () => {
       expect(result).toMatchObject({ reachable: true, supportsCompletions: true, supportsResponses: true });
       expect(fetchMock.mock.calls.map(([, init]) => (init as RequestInit | undefined)?.method))
         .toEqual([undefined, 'OPTIONS', 'OPTIONS']);
+      expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers).toBeUndefined();
     });
 
     it('keeps generic OpenAI probes when its unrelated health route rejects the key', async () => {

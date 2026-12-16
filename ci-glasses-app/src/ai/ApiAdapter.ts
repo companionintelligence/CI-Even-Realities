@@ -50,6 +50,10 @@ interface ConnectionResult {
   hub?: AgentHubCapabilities;
 }
 
+function failedConnection(error: string): ConnectionResult {
+  return { reachable: false, supportsCompletions: false, supportsResponses: false, error };
+}
+
 export class ApiAdapter {
   private chatCompletions: ChatCompletions;
   private responsesApi: ResponsesApi;
@@ -222,48 +226,31 @@ export class ApiAdapter {
    * Returns an object describing success/failure and which APIs are supported.
    */
   async testConnection(): Promise<ConnectionResult> {
-    // The agent-hub answers OPTIONS before authentication, so a preflight can
-    // say "reachable" even when every real chat request would be rejected.
-    // Its health route identifies the service; Public web Hub login may also
-    // protect that route, so send the same bearer used for capabilities and
-    // chat. The capability route validates the selected target. Other OpenAI-
-    // compatible servers keep the existing endpoint probes below.
+    // Agent Hub answers OPTIONS before authentication, so a preflight cannot
+    // establish that the owner's route works. Hub-routed modes must complete
+    // an authenticated health + capability check and fail closed on any error.
+    if (this.config.authMode === 'oidc') {
+      try {
+        if (!await this.tokenProvider?.getBearer()) {
+          return failedConnection('Sign in with Companion Intelligence before testing this connection.');
+        }
+      } catch (e) {
+        return failedConnection(`Companion sign-in is unavailable: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     const expectsBridge = HUB_ROUTED_KINDS.has(this.config.backendKind) ||
       (this.config.authMode === 'oidc' && this.config.oidcClientId === 'ci-even');
+    if (expectsBridge) {
+      return this.testExpectedBridgeConnection();
+    }
+
+    // Generic OpenAI backends may have no /healthz endpoint. Probe it without
+    // credentials (including on HTTP), then preserve the legacy API probes.
     try {
-      const health = await authedFetch(
-        this.tokenProvider,
-        this.config.apiKey,
-        (bearer) => fetch(`${this.config.baseUrl}/healthz`, {
-          headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
-          redirect: 'manual',
-          signal: AbortSignal.timeout(5000),
-        })
-      );
-      if (expectsBridge && (health.status === 401 || health.status === 403)) {
-        return {
-          reachable: false,
-          supportsCompletions: false,
-          supportsResponses: false,
-          error: `Companion bridge rejected this sign-in or API key (HTTP ${health.status}).`,
-        };
-      }
-      if (expectsBridge && (health.type === 'opaqueredirect' || (health.status >= 300 && health.status < 400))) {
-        return {
-          reachable: false,
-          supportsCompletions: false,
-          supportsResponses: false,
-          error: 'Companion bridge health check redirected to sign-in.',
-        };
-      }
-      if (expectsBridge && health.status >= 500) {
-        return {
-          reachable: false,
-          supportsCompletions: false,
-          supportsResponses: false,
-          error: `Companion bridge health check failed (HTTP ${health.status}).`,
-        };
-      }
+      const health = await fetch(`${this.config.baseUrl}/healthz`, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000),
+      });
       if (health.ok) {
         const data = (await health.json()) as { service?: unknown };
         if (data.service === 'ci-glasses-agent-hub') {
@@ -271,7 +258,7 @@ export class ApiAdapter {
         }
       }
     } catch {
-      // No agent-hub marker — try the generic OpenAI-compatible probes.
+      // A generic backend can still be usable without a health endpoint.
     }
 
     let supportsCompletions = false;
@@ -312,14 +299,47 @@ export class ApiAdapter {
     };
   }
 
+  private async testExpectedBridgeConnection(): Promise<ConnectionResult> {
+    let health: Response;
+    try {
+      health = await authedFetch(
+        this.tokenProvider,
+        this.config.authMode === 'oidc' ? undefined : this.config.apiKey,
+        (bearer) => fetch(`${this.config.baseUrl}/healthz`, {
+          headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5000),
+        })
+      );
+    } catch (e) {
+      return failedConnection(`Companion bridge health check failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (health.type === 'opaqueredirect' || (health.status >= 300 && health.status < 400)) {
+      return failedConnection('Companion bridge health check redirected to sign-in.');
+    }
+    if (!health.ok) {
+      return failedConnection(`Companion bridge health check failed (HTTP ${health.status}).`);
+    }
+    try {
+      const data = (await health.json()) as { service?: unknown };
+      if (data.service !== 'ci-glasses-agent-hub') {
+        return failedConnection('The configured backend is not Companion Agent Hub.');
+      }
+    } catch {
+      return failedConnection('Companion bridge health check returned invalid JSON.');
+    }
+    return this.testAgentHubConnection();
+  }
+
   private async testAgentHubConnection(): Promise<ConnectionResult> {
     let res: Response;
     try {
       res = await authedFetch(
         this.tokenProvider,
-        this.config.apiKey,
+        this.config.authMode === 'oidc' ? undefined : this.config.apiKey,
         (bearer) => fetch(`${this.config.baseUrl}/v1/capabilities`, {
           headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+          redirect: 'manual',
           signal: AbortSignal.timeout(5000),
         })
       );
@@ -349,6 +369,7 @@ export class ApiAdapter {
       if (
         hub.service !== 'ci-glasses-agent-hub' ||
         hub.version !== 1 ||
+        !['portal', 'static', 'local'].includes(hub.auth) ||
         !Array.isArray(hub.kinds) ||
         (hub.defaultRoute !== null && typeof hub.defaultRoute !== 'string') ||
         typeof hub.features?.transcription !== 'boolean' ||
@@ -361,6 +382,10 @@ export class ApiAdapter {
         supportsResponses: false,
         error: 'Companion bridge returned invalid capabilities.',
       };
+    }
+
+    if (this.config.authMode === 'oidc' && hub.auth !== 'portal') {
+      return failedConnection('Companion bridge did not authenticate this Portal sign-in.');
     }
 
     const selectedKind = this.config.backendKind === 'auto'
