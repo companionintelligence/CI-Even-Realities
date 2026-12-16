@@ -42,6 +42,11 @@ draws the orbit ahead of time. The phone preview and the glasses share the PNG.
 
 [Phone preview in the same simulator](ui/g2-orbit-ask-simulator-095.png)
 
+The phone's Ask tab starts with the display preview and four shortcuts.
+When the first question arrives the preview moves above the composer, leaving
+the rest of the screen for the conversation. The microphone button starts
+phone capture. Hold the G2 touchbar for glasses capture.
+
 The first status, menu selection, or answer replaces the startup screen with
 two native text slots. Short messages such as `Thinking…` leave the context
 blank. Replies put the selected target and any page count above the answer.

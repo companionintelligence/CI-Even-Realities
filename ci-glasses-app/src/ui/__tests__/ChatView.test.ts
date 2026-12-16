@@ -85,6 +85,40 @@ describe('ChatView typed fallback', () => {
 });
 
 describe('ChatView glasses preview', () => {
+  it('moves one preview between the shortcuts and the conversation', () => {
+    const container = document.createElement('div');
+    const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
+    chat.updateGlassesPreview('Hold to ask', '');
+    const preview = container.querySelector('.empty-state .glasses-preview');
+    expect(preview).not.toBeNull();
+    expect(container.textContent).not.toContain('Ready when you are');
+    chat.addMessage({ role: 'system', content: 'Checking setup', timestamp: new Date() });
+    expect(container.querySelector('.empty-state .glasses-preview')).toBe(preview);
+    chat.addMessage({ role: 'user', content: 'Make a list', timestamp: new Date() });
+    expect(container.querySelector('.chat-view > .glasses-preview-wrapper .glasses-preview')).toBe(preview);
+    expect(container.querySelector<HTMLElement>('.empty-state')?.hidden).toBe(true);
+    chat.clearConversation();
+    expect(container.querySelector('.empty-state .glasses-preview')).toBe(preview);
+    expect(container.querySelector<HTMLElement>('.empty-state')?.hidden).toBe(false);
+    expect(container.querySelectorAll('.glasses-preview')).toHaveLength(1);
+  });
+
+  it('does not send a draft when tapping the inline microphone', () => {
+    const container = document.createElement('div');
+    const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
+    const send = vi.fn();
+    chat.onQuickActionPicked(send);
+    const draft = container.querySelector<HTMLTextAreaElement>('.chat-view__input')!;
+    draft.value = 'draft';
+    draft.dispatchEvent(new Event('input'));
+    const mic = container.querySelector<HTMLButtonElement>('.chat-view__compose .mic-btn')!;
+    mic.click();
+    expect(mic.getAttribute('aria-label')).toBe('Stop recording');
+    mic.click();
+    expect(send).not.toHaveBeenCalled();
+    expect(draft.value).toBe('draft');
+  });
+
   it('removes prior-account chat and prompt text when the recipient changes', () => {
     const container = document.createElement('div');
     const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
@@ -106,6 +140,10 @@ describe('ChatView glasses preview', () => {
     const frame = container.querySelector('.glasses-preview');
     const orbit = container.querySelector<HTMLElement>('.glasses-preview__orbit');
     const context = container.querySelector<HTMLElement>('.glasses-preview__context');
+    expect(orbit?.hidden).toBe(true);
+
+    chat.updateGlassesPreview('Hold to ask', '', false);
+    expect(frame?.textContent).toBe('Hold to ask');
     expect(orbit?.hidden).toBe(true);
 
     chat.updateGlassesPreview('Hold to ask', '');

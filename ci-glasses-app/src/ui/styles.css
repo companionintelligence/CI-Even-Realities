@@ -430,47 +430,45 @@ textarea:focus-visible {
 }
 
 /* Empty state — shown when no user/assistant message exists yet */
-.empty-state {
+.empty-state:not([hidden]) {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-  gap: 10px;
-  padding: 14px 8px 8px;
-  color: var(--color-text-soft);
+  flex: none;
+  margin-block: auto;
+  gap: 20px;
 }
-.empty-state__mark {
-  width: 38px;
-  height: 38px;
-  opacity: 0.95;
+.empty-state .glasses-preview-wrapper { padding: 0; }
+.empty-state .glasses-preview {
+  aspect-ratio: 2;
+  min-height: 138px;
+  border-radius: 18px;
 }
-.empty-state__title {
-  font-size: 17px;
-  font-weight: 500;
-  color: var(--color-text);
-}
-.empty-state__sub {
-  font-size: 12px;
-  color: var(--color-text-muted);
-  max-width: 360px;
-  line-height: 1.45;
+.empty-state .glasses-preview__orbit {
+  width: 49%;
 }
 .empty-state__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: flex-start;
-  padding-top: 2px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 .chip {
-  font-size: 12.5px;
-  padding: 7px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--color-border-hi);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 10px 12px;
+  font-size: 13px;
+  text-align: left;
+  border-radius: var(--radius);
+  border: 1px solid var(--color-border);
   background: var(--color-surface);
-  color: var(--color-text-soft);
+  color: var(--color-text);
   cursor: pointer;
   transition: background var(--tx-fast), color var(--tx-fast), border-color var(--tx-fast);
+}
+.chip svg { color: var(--color-accent); flex: none; }
+@media (max-width: 385px) {
+  .chip { gap: 7px; padding: 8px; font-size: 12.5px; }
 }
 .chip:hover {
   background: var(--color-accent-soft);
@@ -550,8 +548,8 @@ textarea:focus-visible {
   width: 100%;
   min-width: 0;
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
+  align-items: center;
+  gap: 4px;
   padding: 5px;
   border: 1px solid var(--color-border-hi);
   border-radius: 16px;
@@ -571,16 +569,18 @@ textarea:focus-visible {
   background: transparent;
   color: var(--color-text);
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.4;
+  field-sizing: content;
 }
 .chat-view__input::placeholder { color: var(--color-text-muted); }
 .chat-view__input:focus-visible { outline: 0; }
 .chat-view__send {
   flex-shrink: 0;
-  min-width: 68px;
-  min-height: 38px;
-  padding: 0 10px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 11px;
   background: var(--color-accent);
@@ -595,19 +595,14 @@ textarea:focus-visible {
   color: var(--color-text-muted);
   cursor: default;
 }
-.chat-view__voice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
 .mic-btn {
   flex-shrink: 0;
   position: relative;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  border: 2px solid var(--color-border-hi);
-  background: radial-gradient(circle at 30% 30%, var(--color-surface-hi), var(--color-surface-alt));
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--color-text);
   font-size: 26px;
   cursor: pointer;
@@ -639,6 +634,7 @@ textarea:focus-visible {
   border-color: var(--color-warning);
 }
 .chat-hint {
+  text-align: center;
   font-size: 12.5px;
   color: var(--color-text-muted);
   line-height: 1.4;
@@ -900,7 +896,7 @@ textarea:focus-visible {
   align-items: center;
   gap: 6px;
   font-size: 10px;
-  color: var(--color-accent-dim);
+  color: var(--color-text-soft);
   text-transform: uppercase;
   letter-spacing: 0.14em;
   margin-bottom: 7px;

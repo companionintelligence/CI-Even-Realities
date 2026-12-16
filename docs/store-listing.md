@@ -79,8 +79,9 @@ explains this and the configured backend and Memory data flows.
 
 ## Screenshots (`ci-glasses-app/assets/screenshots/`)
 
-Four phone WebView screenshots were captured on 2026-12-16 from the current
-production Vite build in Even Hub simulator 0.7.3. They show what the app
+The four earlier phone WebView screenshots were captured on 2026-12-16
+in Even Hub simulator 0.7.3. They predate the new [Ask layout](ui/g2-orbit-ask-simulator-095.png)
+and [G2 startup screen](ui/g2-orbit-simulator-095.png). They show what the app
 renders in the simulator; they do not prove live backend, packaged beta, or
 physical G2 behavior. The direct glasses screenshot endpoint produced a solid
 green frame, so its old unusable PNGs were removed. `04` shows a synthetic
@@ -94,6 +95,9 @@ See [`../PUBLISHING.md`](../PUBLISHING.md#how-the-screenshots-were-captured).
 | `03-settings.png` | Account sign-in and local Hub setup |
 | `04-action-review.png` | Illustrative permission card in the phone HUD preview |
 
+The publisher's wide image slot requires fresh 2:1 captures. Use the tested
+full beta for the listing. Keep the 0.5.3 private display test out of review.
+
 Before store review, install the packaged build through the **Beta** channel
 with an **Active tester invitation** and record the package digest, phone,
 G2 firmware, Even Hub version, and a clean boot console. Test G2 and phone
@@ -104,6 +108,10 @@ first-party app and confirm HUD text and image updates. QR Local Testing and
 these simulator screenshots do not establish those beta results.
 
 ## Release notes — 0.5.4
+
+- The G2 opens with a single voice cue. Replies use five lines, with the
+  page number beside the target. The phone's Ask tab has four shortcuts and
+  puts voice and text in the same composer.
 
 - The phone microphone button now captures from the phone through Even Hub;
   long-press on G2 still captures from the glasses. Both use the configured
