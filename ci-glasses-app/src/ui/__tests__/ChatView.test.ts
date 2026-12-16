@@ -41,6 +41,49 @@ describe('ChatView starter questions', () => {
   });
 });
 
+describe('ChatView typed fallback', () => {
+  it('sends a trimmed question once and keeps blank input disabled', () => {
+    const container = document.createElement('div');
+    const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
+    const send = vi.fn();
+    chat.onQuickActionPicked(send);
+    const input = container.querySelector<HTMLTextAreaElement>('.chat-view__input');
+    const button = container.querySelector<HTMLButtonElement>('.chat-view__send');
+    if (!input || !button) throw new Error('typed composer missing');
+
+    expect(button.disabled).toBe(true);
+    input.value = '  What did I save about the museum?  ';
+    input.dispatchEvent(new Event('input'));
+    expect(button.disabled).toBe(false);
+    container.querySelector<HTMLFormElement>('.chat-view__compose')
+      ?.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(send).toHaveBeenCalledExactlyOnceWith('What did I save about the museum?');
+    expect(input.value).toBe('');
+    expect(button.disabled).toBe(true);
+
+    input.value = '   ';
+    input.dispatchEvent(new Event('input'));
+    expect(button.disabled).toBe(true);
+  });
+
+  it('keeps drafts private across account switches and pauses send while recording', () => {
+    const container = document.createElement('div');
+    const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
+    const input = container.querySelector<HTMLTextAreaElement>('.chat-view__input');
+    const button = container.querySelector<HTMLButtonElement>('.chat-view__send');
+    if (!input || !button) throw new Error('typed composer missing');
+    input.value = 'private draft';
+    input.dispatchEvent(new Event('input'));
+    chat.setMicState('recording');
+    expect(button.disabled).toBe(true);
+    chat.setMicState('idle');
+    expect(button.disabled).toBe(false);
+    chat.clearConversation();
+    expect(input.value).toBe('');
+    expect(button.disabled).toBe(true);
+  });
+});
+
 describe('ChatView glasses preview', () => {
   it('removes prior-account chat and prompt text when the recipient changes', () => {
     const container = document.createElement('div');

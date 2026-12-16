@@ -30,6 +30,8 @@ export class ChatView {
   private messagesEl: HTMLElement;
   private emptyEl: HTMLElement;
   private micBtn: HTMLButtonElement;
+  private composer: HTMLTextAreaElement;
+  private sendBtn: HTMLButtonElement;
   private hintEl: HTMLElement;
   private glassesPreview: HTMLElement;
   private glassesContext: HTMLElement;
@@ -38,6 +40,7 @@ export class ChatView {
   private onMicStop?: OnMicStopCallback;
   private onQuickAction?: OnQuickActionCallback;
   private recording = false;
+  private processing = false;
 
   constructor(
     private container: HTMLElement,
@@ -77,6 +80,39 @@ export class ChatView {
     const controls = document.createElement('div');
     controls.className = 'chat-view__controls';
 
+    const compose = document.createElement('form');
+    compose.className = 'chat-view__compose';
+    this.composer = document.createElement('textarea');
+    this.composer.className = 'chat-view__input';
+    this.composer.rows = 2;
+    this.composer.maxLength = 2000;
+    this.composer.placeholder = 'Type a question…';
+    this.composer.setAttribute('aria-label', 'Type a question for Companion');
+    this.sendBtn = document.createElement('button');
+    this.sendBtn.className = 'chat-view__send';
+    this.sendBtn.type = 'submit';
+    this.sendBtn.textContent = 'Send ↗';
+    this.sendBtn.disabled = true;
+    compose.append(this.composer, this.sendBtn);
+    compose.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const question = this.composer.value.trim();
+      if (!question || this.sendBtn.disabled || !this.onQuickAction) return;
+      this.composer.value = '';
+      this.updateSendState();
+      this.onQuickAction(question);
+    });
+    this.composer.addEventListener('input', () => this.updateSendState());
+    this.composer.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        compose.requestSubmit();
+      }
+    });
+
+    const voice = document.createElement('div');
+    voice.className = 'chat-view__voice';
+
     this.micBtn = document.createElement('button');
     this.micBtn.className = 'mic-btn';
     this.micBtn.title = 'Tap to record from the phone microphone';
@@ -88,8 +124,8 @@ export class ChatView {
     this.hintEl.textContent =
       'Tap the mic for the phone microphone, or long-press the G2 touchbar for the glasses microphone.';
 
-    controls.appendChild(this.micBtn);
-    controls.appendChild(this.hintEl);
+    voice.append(this.micBtn, this.hintEl);
+    controls.append(compose, voice);
 
     this.el.appendChild(this.messagesEl);
     this.el.appendChild(previewWrapper);
@@ -114,7 +150,12 @@ export class ChatView {
     if (msg.role === 'assistant' && msg.content === '…') {
       this.setStreaming(true);
     }
-    this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+    // Keep the first-run introduction in view. A system welcome arrives on
+    // boot, before anyone has asked a question, and should not scroll the
+    // mark and instructions out of sight.
+    if (msg.role !== 'system' || this.emptyEl.style.display === 'none') {
+      this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+    }
   }
 
   /** Remove prior-account chat and HUD preview when the recipient changes. */
@@ -124,6 +165,8 @@ export class ChatView {
     this.emptyEl.style.display = '';
     this.glassesPreview.textContent = '';
     this.glassesContext.textContent = 'SESSION / RESET';
+    this.composer.value = '';
+    this.updateSendState();
     this.setStreaming(false);
   }
 
@@ -169,6 +212,7 @@ export class ChatView {
 
   setMicState(state: 'idle' | 'recording'): void {
     this.recording = state === 'recording';
+    this.updateSendState();
     this.micBtn.classList.toggle('mic-btn--recording', state === 'recording');
     this.micBtn.innerHTML = micSvg(state);
     this.micBtn.setAttribute(
@@ -180,6 +224,8 @@ export class ChatView {
   setProcessingState(processing: boolean): void {
     this.micBtn.classList.toggle('mic-btn--processing', processing);
     this.micBtn.disabled = processing;
+    this.processing = processing;
+    this.updateSendState();
     if (!processing) this.setStreaming(false);
   }
 
@@ -197,6 +243,10 @@ export class ChatView {
         this.onMicStop?.();
       }
     });
+  }
+
+  private updateSendState(): void {
+    this.sendBtn.disabled = this.processing || this.recording || !this.composer.value.trim();
   }
 
   private renderMessage(msg: ChatMessage): void {
@@ -250,7 +300,7 @@ export class ChatView {
     const sub = document.createElement('div');
     sub.className = 'empty-state__sub';
     sub.textContent =
-      'Tap the phone mic or long-press the G2 touchbar. A connected AI service answers on your glasses when paired.';
+      'Type a question, tap the phone mic, or long-press the G2 touchbar. A connected AI service answers on your glasses when paired.';
     wrap.appendChild(sub);
 
     const chips = document.createElement('div');

@@ -38,8 +38,12 @@ export class HomeView {
   private bridgeState: HTMLElement;
   private askState: HTMLElement;
   private askDescription: HTMLElement;
+  private rememberState: HTMLElement;
+  private rememberDescription: HTMLElement;
+  private rememberAction: HTMLButtonElement;
+  private canTryMemory = false;
 
-  constructor(container: HTMLElement, openAsk: OpenView, openSettings: OpenView) {
+  constructor(container: HTMLElement, openAsk: OpenView, openSettings: OpenView, openMemory: OpenView) {
     this.el = element('div', 'home-view');
 
     const hero = element('section', 'home-hero');
@@ -85,17 +89,30 @@ export class HomeView {
     this.askState = askCard.state;
     this.askDescription = askCard.description;
 
-    const place = moment('03', 'Place + Go', 'PHONE APP',
-      'Companion Scan is a separate phone app. Place recall and Compass on G2 are planned.');
-    const agents = moment('04', 'Agents', 'SET UP IN EVEN APP',
+    const remember = moment('03', 'Remember', 'CHECK CONNECTION',
+      'Connect a Companion Hub with Memory, then test its route in Settings.');
+    this.rememberState = remember.state;
+    this.rememberDescription = remember.description;
+    this.rememberAction = element('button', 'home-moment__action', 'Set up Memory');
+    this.rememberAction.type = 'button';
+    this.rememberAction.addEventListener('click', () => {
+      if (this.canTryMemory) openMemory();
+      else openSettings();
+    });
+    remember.card.append(this.rememberAction);
+
+    const go = moment('04', 'Go', 'PHONE APPS',
+      'Scan captures on your phone. Compass guidance is not connected to the G2 HUD yet.');
+    const agents = moment('05', 'Agents', 'NATIVE MODE',
       'Even Terminal opens native coding-agent sessions. Pair it in Even App.');
+    agents.card.classList.add('home-moment--wide');
     const terminalButton = element('button', 'home-moment__action', 'How to connect');
     terminalButton.type = 'button';
     terminalButton.setAttribute('aria-controls', 'home-terminal-setup');
     terminalButton.setAttribute('aria-expanded', 'false');
     agents.card.append(terminalButton);
 
-    grid.append(today.card, askCard.card, place.card, agents.card);
+    grid.append(today.card, askCard.card, remember.card, go.card, agents.card);
     this.el.append(grid);
 
     const terminalSetup = element('section', 'home-terminal-setup');
@@ -135,6 +152,24 @@ export class HomeView {
     this.askDescription.textContent = responded
       ? 'The service responded. Try a short question to check voice and G2 display.'
       : 'Connect an AI service in Settings, then ask from your phone or G2.';
+
+    this.canTryMemory = model.ask === 'route-verified' && model.memory === 'route-advertised';
+    if (this.canTryMemory) {
+      this.rememberState.textContent = 'ROUTE LISTED';
+      this.rememberDescription.textContent =
+        'Your Hub lists Memory. Ask a recall question to verify the live result.';
+      this.rememberAction.textContent = 'Try Memory ↗';
+    } else if (model.memory === 'not-advertised') {
+      this.rememberState.textContent = 'NOT ON HUB';
+      this.rememberDescription.textContent =
+        'This Hub does not list Memory. Add the route, then test the connection again.';
+      this.rememberAction.textContent = 'Set up Memory';
+    } else {
+      this.rememberState.textContent = 'CHECK CONNECTION';
+      this.rememberDescription.textContent =
+        'Connect a Companion Hub with Memory, then test its route in Settings.';
+      this.rememberAction.textContent = 'Set up Memory';
+    }
   }
 
   show(): void { this.el.style.display = 'flex'; }

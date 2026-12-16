@@ -260,7 +260,7 @@ the connection is actually verified end to end.
 - `scripts/check-dist.mjs` — build-time assertions on `dist/`.
 - `src/auth/` — `pkce.ts` (RFC 7636 helpers), `oidc.ts` (the CI-Portal Authorization Code + PKCE flow, mirrors `ci-glasses-app/src/auth/OidcClient.ts`), `useConnect.ts` (the React hook wiring sign-in + Hub-connect lifecycle together, including auto-reconnect on boot).
 - `src/hub/connect.ts` — CI-Hub host normalization and the `agent-hub` reachability probe, mirrors `ci-glasses-app/src/config/HubPresets.ts`.
-- `public/` — icons and OG image (from the CI-Common mark), `site.webmanifest`, `robots.txt`, `sitemap.xml`, screenshots (WebP, ~600 px wide, resized from `ci-glasses-app/assets/screenshots/01-empty-quick-actions.png` and `03-settings.png` — refresh them whenever the app's look changes), and `_headers` — copied into `dist/` verbatim on build. Hashed build output goes to `/static/` (cached immutable); `/assets/` is for unhashed images.
+- `public/` — icons and OG image (from the CI-Common mark), `site.webmanifest`, `robots.txt`, `sitemap.xml`, and older WebP screenshots. The WebP screenshots predate the current Home and typed Ask UI; refresh them from the verified phone capture set in `ci-glasses-app/assets/screenshots/` before promoting the setup site. `_headers` is copied into `dist/` verbatim on build. Hashed build output goes to `/static/` (cached immutable); `/assets/` is for unhashed images.
 - `wrangler.jsonc` — the Worker config: name (`ci-er-connect`), `dist/` as the assets directory, and the `er.ci.computer` custom-domain route.
 
 ## Analytics (GA4)

@@ -224,7 +224,7 @@ async function main(): Promise<void> {
 
   // Views
   let menuCapabilities = { ...UNVERIFIED_HOME_CAPABILITIES };
-  const homeView = new HomeView(viewContainer, showChat, showSettings);
+  const homeView = new HomeView(viewContainer, showChat, showSettings, showMemory);
   const chatView = new ChatView(viewContainer, statusBar);
   const settingsView = new SettingsView(viewContainer, settings, adapter, authPanel);
   function conversationIdentity(): string {
@@ -303,17 +303,32 @@ async function main(): Promise<void> {
     chatView.hide();
   }
 
+  /** The Home handoff selects the existing Hub Memory route for the next turn. */
+  function showMemory(): void {
+    if (untrustedBackendOverride || menuCapabilities.ask !== 'route-verified' ||
+        menuCapabilities.memory !== 'route-advertised') {
+      showSettings();
+      return;
+    }
+    if (settings.get().backendKind !== 'memory') {
+      settings.set({ backendKind: 'memory' });
+      adapter.updateConfig(settings.get());
+      settingsView.refresh();
+    }
+    showChat();
+  }
+
   homeTab.addEventListener('click', showHome);
   chatTab.addEventListener('click', showChat);
   settingsTab.addEventListener('click', showSettings);
 
-  // Deep-link via ?screen=settings|prompt — used by the simulator's
+  // Deep-link via ?screen=ask|settings|prompt — used by the simulator's
   // automation API to capture portal screenshots without manual clicks.
   // The `prompt` variant fires after the SDK bridge is ready (below).
   const params = new URLSearchParams(window.location.search);
   const screen = params.get('screen');
   if (screen === 'settings') showSettings();
-  else if (screen === 'prompt' || screen === 'stream') showChat();
+  else if (screen === 'ask' || screen === 'prompt' || screen === 'stream') showChat();
 
   // Update model display in status bar
   statusBar.setModel(settings.get().model);
@@ -379,7 +394,7 @@ async function main(): Promise<void> {
       };
       const demoCard = {
         tool: 'Bash',
-        summary: 'Run `git push origin main` from /repo/ci-server?',
+        summary: 'Run `npm test` in /repo/companion?',
       };
       await renderer.displayPromptCard(demoCard);
       chatView.updateGlassesPreview(formatPromptCard(demoCard), 'ACTION / REVIEW');
@@ -829,14 +844,15 @@ async function main(): Promise<void> {
   chatView.onMicStopped(() => { void handleMicStop(); });
   chatView.onQuickActionPicked((prompt) => { void sendToAI(prompt); });
 
-  // ── Add welcome message ────────────────────────────────────────────────────
-  chatView.addMessage({
-    role: 'system',
-    content: bridge
-      ? '✅ Even app ready. Tap the phone mic or long-press the G2 touchbar to ask.'
-      : '⚠️ Open in Even to use the G2 microphone and display.',
-    timestamp: new Date(),
-  });
+  // The status bar and empty-state already explain the paired path. Only
+  // browser mode needs an additional warning; avoid repeating it on first run.
+  if (!bridge) {
+    chatView.addMessage({
+      role: 'system',
+      content: 'Open in Even to use the G2 microphone and display. You can still type a question after setup.',
+      timestamp: new Date(),
+    });
+  }
 
   // Keep status bar model in sync when settings change
   window.addEventListener('storage', () => {

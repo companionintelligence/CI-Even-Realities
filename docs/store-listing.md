@@ -79,26 +79,20 @@ explains this and the configured backend and Memory data flows.
 
 ## Screenshots (`ci-glasses-app/assets/screenshots/`)
 
-Phone screenshots `01`, `03`, and `06` were recaptured on 2026-12-15 from the
-0.5.4 production Vite build in Even Hub simulator 0.7.3. `06` used a local,
-deterministic OpenAI-compatible response; it does not show a live backend.
-Fresh simulator captures of HUD frames `02` and `05` matched the existing files
-pixel for pixel, so those files were retained. HUD frame `04` was recaptured
-after replacing its unsupported warning glyph with `ACTION REQUEST`. These are
-simulator screenshots, not evidence that the packaged beta works on a phone and G2.
-See [`../PUBLISHING.md`](../PUBLISHING.md#how-the-screenshots-were-captured)
-for the capture procedure. The HUD PNGs use RGBA transparency: preview them
-against a dark background or inspect their alpha channel before judging the
-display content.
+Four phone WebView screenshots were captured on 2026-12-16 from the current
+production Vite build in Even Hub simulator 0.7.3. They show what the app
+renders in the simulator; they do not prove live backend, packaged beta, or
+physical G2 behavior. The direct glasses screenshot endpoint produced a solid
+green frame, so its old unusable PNGs were removed. `04` shows a synthetic
+action request in the phone preview and cannot authorize a real tool call.
+See [`../PUBLISHING.md`](../PUBLISHING.md#how-the-screenshots-were-captured).
 
 | File | What it shows |
 |---|---|
-| `01-empty-quick-actions.png` | Empty Chat tab — hero, quick-action chips, mic button |
-| `02-hud-ready.png` | G2 HUD "CI Companion ready" |
-| `03-settings.png` | Settings — Account sign-in and CI-Hub quick-connect |
-| `04-hud-prompt.png` | Permission-prompt card on the HUD |
-| `05-hud-stream.png` | Streamed answer paginated on the HUD |
-| `06-chat-with-response.png` | Full webview after a streamed answer, with glasses preview |
+| `01-home.png` | Home front door with current and planned states |
+| `02-ask.png` | Ask with typed fallback, mic, and phone HUD preview |
+| `03-settings.png` | Account sign-in and local Hub setup |
+| `04-action-review.png` | Illustrative permission card in the phone HUD preview |
 
 Before store review, install the packaged build through the **Beta** channel
 with an **Active tester invitation** and record the package digest, phone,

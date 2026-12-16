@@ -9,7 +9,7 @@ describe('home connection evidence', () => {
   it('updates the front door only after the Settings connection probe returns', async () => {
     const homeContainer = document.createElement('div');
     const settingsContainer = document.createElement('div');
-    const home = new HomeView(homeContainer, vi.fn(), vi.fn());
+    const home = new HomeView(homeContainer, vi.fn(), vi.fn(), vi.fn());
     const probe = {
       reachable: true,
       supportsCompletions: true,
@@ -38,7 +38,7 @@ describe('home connection evidence', () => {
   it('invalidates a verified route when the target or account changes', async () => {
     const homeContainer = document.createElement('div');
     const settingsContainer = document.createElement('div');
-    const home = new HomeView(homeContainer, vi.fn(), vi.fn());
+    const home = new HomeView(homeContainer, vi.fn(), vi.fn(), vi.fn());
     const adapter = {
       testConnection: vi.fn().mockResolvedValue({
         reachable: true,
