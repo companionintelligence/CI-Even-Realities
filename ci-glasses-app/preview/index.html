@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://hub.companionintel.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:">
+    <title>Companion · Display preview</title>
+    <style>
+      main { margin: auto; padding: 26px 22px; max-width: 480px; }
+      small { color: var(--color-accent); letter-spacing: .12em; }
+      h1 { margin: 10px 0; font-size: 26px; letter-spacing: -.035em; }
+      p { color: var(--color-text-soft); margin: 8px 0 14px; }
+      .glasses-preview { margin: 20px 0; text-align: center; aspect-ratio: 2; }
+      .glasses-preview__orbit { width: 46%; }
+      textarea { width: 100%; padding: 12px; color: var(--color-text); background: var(--color-bg);
+        font: inherit; border-radius: 12px; border: 1px solid var(--color-border-hi); }
+      button { margin-top: 8px; width: 100%; min-height: 44px; }
+      details { margin-top: 20px; }
+      output { display: block; padding-top: 8px; overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <small>CI COMPANION · PRIVATE 0.5.3</small>
+      <h1>Try the new display</h1>
+      <p>This preview tests the layout and touchbar. Voice and sign-in are off.</p>
+      <div class="glasses-preview">
+        <div class="glasses-preview__orbit" aria-hidden="true"></div>
+        <span id="hint" style="overflow-wrap:anywhere;white-space:pre-wrap;overflow:auto">Hold to ask</span>
+      </div>
+      <label for="note">Note for your glasses</label>
+      <textarea id="note" rows="3" maxlength="700" placeholder="Meet at the west entrance at 3"></textarea>
+      <button id="show" class="btn btn--primary" disabled>Show on G2</button>
+      <button id="clear" class="btn btn--secondary" hidden>Clear note</button>
+      <p id="status" role="status">Connecting to Even…</p>
+      <details open>
+        <summary>Staging connection</summary>
+        <output id="origin"></output>
+        <button id="check" class="btn btn--secondary">Check Portal access</button>
+        <output id="result" role="status"></output>
+      </details>
+    </main>
+    <script type="module" src="./index.ts"></script>
+  </body>
+</html>
