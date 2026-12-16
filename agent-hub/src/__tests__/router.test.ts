@@ -118,6 +118,9 @@ describe('router', () => {
     it.each([
       '/healthz',
       '/v1/capabilities',
+      '/v1/targets',
+      '/v1/conversations',
+      '/v1/conversations/abc-123',
       '/v1/chat/completions',
       '/v1/chat/completions/stream?session=abc',
       '/v1/audio/transcriptions',
@@ -163,6 +166,21 @@ describe('router', () => {
     });
   });
 
+  it('rejects malformed authenticated chat requests before route selection', async () => {
+    const router = makeRouter({ config: BASE_CFG, adapter: new FakeAdapter() });
+    await withServer(router, async (port) => {
+      for (const body of ['null', '{}', JSON.stringify({
+        model: 'm', messages: [], metadata: null,
+      })]) {
+        const r = await fetch(`http://localhost:${port}/v1/chat/completions`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+        });
+        expect(r.status).toBe(400);
+        expect(await r.json()).toEqual({ error: 'bad_request' });
+      }
+    });
+  });
+
   it('reports only authenticated, configured capabilities without disclosing credentials', async () => {
     const registry = new Map<BackendKind, Adapter>([
       ['openai', new FakeAdapter()],
@@ -200,6 +218,45 @@ describe('router', () => {
       });
       expect(JSON.stringify(body)).not.toContain('static-secret');
     });
+  });
+
+  it('discovers live pool models only for an authenticated, allowed target', async () => {
+    const observed: string[] = [];
+    await withServer(async (req, res) => {
+      observed.push(`${req.method} ${req.url} ${req.headers.authorization ?? ''}`);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'pool-model-a' }, { id: 'pool-model-b' }] }));
+    }, async (poolPort) => {
+      const local: Adapter = {
+        kind: 'local-llm',
+        async *run() { yield { type: 'text', delta: 'ok' } as AgentEvent; },
+      };
+      const router = makeRouter({
+        config: {
+          ...BASE_CFG,
+          authToken: 'bridge-secret',
+          downstreamUrl: `http://127.0.0.1:${poolPort}`,
+          downstreamApiKey: 'pool-secret',
+        },
+        registry: new Map([['local-llm', local]]),
+        defaultKind: 'local-llm',
+      });
+      await withServer(router, async (port) => {
+        const url = `http://localhost:${port}/v1/targets`;
+        expect((await fetch(url)).status).toBe(401);
+        const r = await fetch(url, { headers: { Authorization: 'Bearer bridge-secret' } });
+        expect(r.status).toBe(200);
+        expect(r.headers.get('cache-control')).toBe('no-store');
+        const body = await r.json();
+        expect(body).toEqual({ targets: [
+          { kind: 'local-llm', model: 'pool-model-a', label: 'pool-model-a' },
+          { kind: 'local-llm', model: 'pool-model-b', label: 'pool-model-b' },
+        ] });
+        expect(JSON.stringify(body)).not.toContain('pool-secret');
+        expect(JSON.stringify(body)).not.toContain('bridge-secret');
+      });
+    });
+    expect(observed).toEqual(['GET /v1/models Bearer pool-secret']);
   });
 
   it('streams agent events as SSE for /v1/chat/completions', async () => {
@@ -312,13 +369,76 @@ describe('router', () => {
       expect(await call('hermes')).toBe('from-hermes');
       expect(await call('memory')).toBe('from-memory');
       expect(await call()).toBe('from-ollama'); // default
-      expect(await call('nonexistent')).toBe('from-ollama'); // unknown → default
+      const unknown = await fetch(`http://localhost:${port}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'm', stream: false, messages: [{ role: 'user', content: 'hi' }],
+          metadata: { agent_kind: 'nonexistent' },
+        }),
+      });
+      expect(unknown.status).toBe(400);
+      expect(await unknown.json()).toEqual({ error: 'unknown_target' });
     });
 
     // healthz lists every registered target.
     await withServer(router, async (port) => {
       const body = await (await fetch(`http://localhost:${port}/healthz`)).json();
       expect(body.kinds).toEqual(expect.arrayContaining(['local-llm', 'hermes', 'memory']));
+    });
+  });
+
+  it('does not reroute an auto request that explicitly addresses an unavailable agent', async () => {
+    let runs = 0;
+    const local: Adapter = {
+      kind: 'local-llm',
+      async *run() { runs++; yield { type: 'text', delta: 'wrong target' } as AgentEvent; },
+    };
+    const router = makeRouter({
+      config: BASE_CFG,
+      registry: new Map([['local-llm', local]]),
+      defaultKind: 'local-llm',
+    });
+    await withServer(router, async (port) => {
+      const r = await fetch(`http://localhost:${port}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'm', stream: false,
+          messages: [{ role: 'user', content: 'ask hermes what time is it' }],
+          metadata: { agent_kind: 'auto' },
+        }),
+      });
+      expect(r.status).toBe(404);
+      expect(await r.json()).toEqual({ error: 'target_unavailable' });
+      expect(runs).toBe(0);
+    });
+  });
+
+  it('rejects Memory augmentation for OpenCode until the native adapter consumes it', async () => {
+    let runs = 0;
+    const opencode: Adapter = {
+      kind: 'opencode',
+      async *run() { runs++; yield { type: 'text', delta: 'wrongly unaugmented' } as AgentEvent; },
+    };
+    const router = makeRouter({
+      config: { ...BASE_CFG, ciServerUrl: 'http://memory.internal' },
+      registry: new Map([['opencode', opencode]]),
+      defaultKind: 'opencode',
+    });
+    await withServer(router, async (port) => {
+      const r = await fetch(`http://localhost:${port}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'opencode/build', stream: false,
+          messages: [{ role: 'user', content: 'find my notes' }],
+          metadata: { agent_kind: 'opencode', use_memory: true },
+        }),
+      });
+      expect(r.status).toBe(422);
+      expect(await r.json()).toEqual({ error: 'memory_augmentation_unsupported' });
+      expect(runs).toBe(0);
     });
   });
 
@@ -367,7 +487,7 @@ describe('router', () => {
       });
     });
 
-    it('falls back to defaultKind (original text intact) when the target is unregistered', async () => {
+    it('rejects an addressed target that is unregistered', async () => {
       const local = new Capture('local-llm');
       const registry = new Map<BackendKind, Adapter>([['local-llm', local]]);
       const router = makeRouter({ config: BASE_CFG, registry, defaultKind: 'local-llm' });
@@ -382,12 +502,9 @@ describe('router', () => {
             metadata: { agent_kind: 'auto' },
           }),
         });
-        const text = await r.text();
-        expect(text).toContain('"label":"→ local-llm"');
-        // Registry miss → no prefix stripping; the fallback sees the raw text.
-        expect(local.requests[0]!.messages.at(-1)?.content).toBe(
-          'ask codex fix the flaky test'
-        );
+        expect(r.status).toBe(404);
+        expect(await r.json()).toEqual({ error: 'target_unavailable' });
+        expect(local.requests).toHaveLength(0);
       });
     });
 
@@ -607,6 +724,39 @@ describe('router', () => {
       expect((await chat(owner, 'owner-test-memory', { use_memory: true })).status).toBe(403);
       expect(codexRuns).toBe(0);
       expect((await chat(owner, 'owner-test-session')).status).toBe(200);
+      const history = await fetch(`http://localhost:${port}/v1/conversations`, {
+        headers: { Authorization: `Bearer ${owner}` },
+      });
+      expect(history.status).toBe(200);
+      expect(history.headers.get('cache-control')).toBe('no-store');
+      expect((await history.json()).conversations).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'owner-test-session', kind: 'openai', model: 'm', status: 'complete' }),
+      ]));
+      const detail = await fetch(`http://localhost:${port}/v1/conversations/owner-test-session`, {
+        headers: { Authorization: `Bearer ${owner}` },
+      });
+      expect(detail.status).toBe(200);
+      expect((await detail.json()).conversation.messages).toEqual([
+        expect.objectContaining({ role: 'user', content: 'hi' }),
+        expect.objectContaining({ role: 'assistant', content: 'hello world' }),
+      ]);
+      expect((await fetch(`http://localhost:${port}/v1/conversations/bad%25id`, {
+        headers: { Authorization: `Bearer ${owner}` },
+      })).status).toBe(404);
+      expect((await fetch(`http://localhost:${port}/v1/conversations`, {
+        headers: { Authorization: 'Bearer root-secret' },
+      })).status).toBe(403);
+      expect((await fetch(`http://localhost:${port}/v1/conversations`, {
+        headers: { Authorization: `Bearer ${intruder}` },
+      })).status).toBe(401);
+      expect((await chat(owner, 'owner-test-session', { agent_kind: 'openai' })).status).toBe(200);
+      expect((await fetch(`http://localhost:${port}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner}` },
+        body: JSON.stringify({ model: 'different-model', stream: false,
+          messages: [{ role: 'user', content: 'hi' }],
+          metadata: { session_id: 'owner-test-session' } }),
+      })).status).toBe(403);
       expect((await chat('root-secret', 'owner-test-session')).status).toBe(403);
       for (const path of [
         '/v1/chat/completions/stream?session_id=owner-test-session',

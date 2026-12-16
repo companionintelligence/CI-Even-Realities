@@ -15,6 +15,7 @@ import { PassthroughAdapter } from './adapters/passthrough.ts';
 import { ClaudeCliAdapter } from './adapters/claudeCli.ts';
 import { CodexCliAdapter } from './adapters/codexCli.ts';
 import { OpenClawAdapter } from './adapters/openclaw.ts';
+import { OpenCodeAdapter } from './adapters/opencode.ts';
 import { MemoryAdapter } from './adapters/memory.ts';
 
 /**
@@ -57,11 +58,24 @@ function buildRegistry(cfg: HubConfig): Map<BackendKind, Adapter> {
     ...cliTimeouts,
   }));
 
-  // OpenClaw gateway (OpenAI-compatible; content stripped for the HUD).
-  m.set('openclaw', new OpenClawAdapter({
-    gatewayUrl: cfg.openclawGatewayUrl,
-    token: cfg.openclawToken,
-  }));
+  // A missing gateway is not an available agent. Do not advertise or accept
+  // an explicit OpenClaw route that would only emit a configuration error.
+  if (cfg.openclawGatewayUrl) {
+    m.set('openclaw', new OpenClawAdapter({
+      gatewayUrl: cfg.openclawGatewayUrl,
+      token: cfg.openclawToken,
+    }));
+  }
+
+  // OpenCode uses its native, owner-bound session API, not an OpenAI proxy.
+  // Keep it opt-in until the operator supplies both an endpoint and password.
+  if (cfg.opencodeServerUrl && cfg.opencodePassword) {
+    m.set('opencode', new OpenCodeAdapter({
+      serverUrl: cfg.opencodeServerUrl,
+      password: cfg.opencodePassword,
+      timeoutMs: cfg.agentWallClockMaxMs,
+    }));
+  }
 
   // Hermes agent — its gateway is OpenAI-shaped, so it reuses passthrough.
   // Only registered when configured (keeps unconfigured targets from 500ing).

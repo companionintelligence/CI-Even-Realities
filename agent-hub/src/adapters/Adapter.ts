@@ -13,6 +13,7 @@ export type BackendKind =
   | 'claude-cli'
   | 'codex-cli'
   | 'openclaw'
+  | 'opencode'
   | 'hermes'
   | 'memory'
   /**

@@ -36,6 +36,10 @@ export interface HubConfig {
   openclawGatewayUrl: string;
   /** OpenClaw Gateway token. */
   openclawToken: string;
+  /** Explicit OpenCode v2 server URL. Empty means the route is unavailable. */
+  opencodeServerUrl: string;
+  /** OpenCode v2 HTTP Basic password; never sent to a glasses client. */
+  opencodePassword: string;
   /** Working directory passed to coding-agent subprocesses. */
   agentCwd: string;
   /**
@@ -109,6 +113,7 @@ const KINDS = new Set<BackendKind>([
   'hermes',
   'memory',
   'openclaw',
+  'opencode',
   // Virtual default: the router classifies each utterance (routing/intent.ts).
   'auto',
 ]);
@@ -168,6 +173,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
     codexBinary: env['CODEX_BIN'] ?? 'codex',
     openclawGatewayUrl: env['OPENCLAW_GATEWAY_URL'] ?? '',
     openclawToken: env['OPENCLAW_TOKEN'] ?? '',
+    opencodeServerUrl: env['OPENCODE_SERVER_URL'] ?? '',
+    opencodePassword: env['OPENCODE_SERVER_PASSWORD'] ?? '',
     agentCwd: env['AGENT_CWD'] ?? process.cwd(),
     agentInactivityTimeoutMs: Number(env['AGENT_INACTIVITY_TIMEOUT_MS'] ?? 45_000),
     agentWallClockMaxMs: Number(env['AGENT_WALL_CLOCK_MAX_MS'] ?? 300_000),

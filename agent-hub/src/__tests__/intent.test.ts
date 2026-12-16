@@ -26,6 +26,8 @@ describe('classifyIntent', () => {
       ['ask openclaw to list my tasks', 'openclaw', 'to list my tasks'],
       ['OpenClaw, restart the sync job', 'openclaw', 'restart the sync job'],
       ['ask claw status of the gateway', 'openclaw', 'status of the gateway'],
+      ['ask opencode inspect the project', 'opencode', 'inspect the project'],
+      ['ask open code run tests', 'opencode', 'run tests'],
       ['ask claude to refactor Main.ts', 'claude-cli', 'to refactor Main.ts'],
       ['Claude, write a unit test', 'claude-cli', 'write a unit test'],
       ['ask codex fix the flaky test', 'codex-cli', 'fix the flaky test'],

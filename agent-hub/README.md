@@ -12,9 +12,14 @@ See [`../architecture.md`](../architecture.md) for the full design.
 |---|---|---|
 | `GET`  | `/healthz` | Public liveness and `ci-glasses-agent-hub` service marker; does not verify a credential |
 | `GET`  | `/v1/capabilities` | Bearer-authenticated routes available to this credential, default route, and configured STT/Memory flags; `401` for a rejected bearer; never returns a token or account identity |
+| `GET`  | `/v1/targets` | Bearer-authenticated `{targets:[{kind,model,label}]}` directory. Hub inference model IDs come from a bounded live `/v1/models` request; unavailable pool models are omitted. |
+| `GET`  | `/v1/conversations` | Owner-only recent conversation summaries for cross-client resume; static and anonymous credentials are refused. |
+| `GET`  | `/v1/conversations/:id` | Owner-only archived user and assistant messages for one session. |
 | `POST` | `/v1/chat/completions` | OpenAI-shaped request. Returns SSE when `stream: true`; returns a single JSON `chat.completion` object when `stream: false` |
+| `GET`  | `/v1/chat/completions/stream` | Reattach to a buffered SSE turn by `session_id` and `after` cursor. |
 | `POST` | `/v1/audio/transcriptions` | Whisper-compatible STT proxy: forwards multipart audio verbatim to `STT_URL`, injecting `STT_API_KEY` server-side. `501` when `STT_URL` is unset |
 | `POST` | `/v1/sessions/:id/approve` | Resolve a `permission_prompt` emitted by a coding-agent adapter |
+| `POST` | `/v1/sessions/:id/cancel` | Cancel the principal's in-flight turn. |
 
 ### Extended SSE events
 
@@ -40,6 +45,22 @@ registration, not downstream inference, microphone, or glasses hardware health.
 credential. Explicit `auto` intents are still checked when each chat request
 is routed.
 
+An explicit `metadata.agent_kind` must name a registered target; unknown
+values return `400`. An `auto` utterance that explicitly addresses an
+unavailable agent returns `404` instead of being sent to another target.
+Discovery includes only principal-allowed routes. A configured Hermes,
+OpenClaw, or Memory entry is selectable; its label is not a downstream health
+guarantee. OpenCode agents and pool models are listed only when their bounded
+upstream discovery succeeds.
+
+Owner conversation history is an in-memory, per-process convenience for the
+current G2 session. It keeps at most 32 conversations, 12 turns each, and
+expires idle entries after one hour. It does not persist across Bridge restarts
+or replicas. It excludes tool events and request credentials and redacts common
+credential patterns in conversation text. Reuse the returned
+session ID with the same agent kind, model, and Memory setting to continue a
+turn; changing any of those starts a new session ID.
+
 ---
 
 ## Run
@@ -54,7 +75,7 @@ AGENT_KIND=openai DOWNSTREAM_URL=https://api.openai.com DOWNSTREAM_API_KEY=sk-..
 | `HUB_PORT` | `8787` | Bind port |
 | `HUB_BIND` | `127.0.0.1` (no usable static token) / `0.0.0.0` (static token set) | Interface to bind on. Portal-only mode defaults to loopback even if a stale `HUB_TOKEN` is present. Set an explicit bind only after configuring authentication and a protected ingress. |
 | `HUB_TOKEN` | *(empty)* | Static bearer token; ignored when `PORTAL_OIDC_ONLY=true`. Empty with OIDC disabled permits local development requests. |
-| `AGENT_KIND` | `openai` | **Default** target when a request omits `metadata.agent_kind`. The hub multiplexes all configured targets at once — the glasses switch between `openai`, `local-llm`, `hermes`, `openclaw`, `memory`, `claude-cli`, `codex-cli` per request without a restart. |
+| `AGENT_KIND` | `openai` | **Default** target when a request omits `metadata.agent_kind`. The hub multiplexes configured targets; OpenCode is opt-in. |
 | `DOWNSTREAM_URL` | `http://localhost:11434` | Used by `openai` / `local-llm`. Falls back to `CI_LLM_BASE_URL` (trailing `/v1` stripped). |
 | `DOWNSTREAM_API_KEY` | *(empty)* | Used by `openai` / `local-llm`. Falls back to `CI_LLM_API_KEY`. |
 | `CI_LLM_BASE_URL` | *(unset)* | Canonical CI-Hub inference URL (`${ollama}/v1`); aliased into `DOWNSTREAM_URL`. |
@@ -63,6 +84,8 @@ AGENT_KIND=openai DOWNSTREAM_URL=https://api.openai.com DOWNSTREAM_API_KEY=sk-..
 | `CODEX_BIN` | `codex` | Binary spawned by `codex-cli` adapter |
 | `OPENCLAW_GATEWAY_URL` | *(empty)* | Endpoint for `openclaw` adapter |
 | `OPENCLAW_TOKEN` | *(empty)* | Bearer for the Gateway |
+| `OPENCODE_SERVER_URL` | *(empty)* | Explicit OpenCode v2 server base URL. Registers the native `opencode` adapter only when a password is also configured. |
+| `OPENCODE_SERVER_PASSWORD` | *(empty)* | OpenCode server HTTP Basic password, held only in the Bridge. Never returned by discovery or forwarded from the phone. |
 | `AGENT_CWD` | `process.cwd()` | Working directory for coding-agent subprocesses |
 | `PORTAL_OIDC_ENABLED` | `false` | When `true`, accept CI-Portal-issued JWTs (verified via JWKS). Static `HUB_TOKEN` also works unless Portal-only mode is enabled. |
 | `PORTAL_OIDC_ONLY` | `false` | When `true`, reject static and anonymous requests even if `HUB_TOKEN` is set. Startup requires enabled OIDC, a nonempty owner subject, and exactly the `ci-even` audience. Verification also requires an expiring EdDSA access token with only the `ci-even` audience and matching `client_id`. Set this to a literal `true` in the protected Bridge container environment. |
@@ -70,7 +93,7 @@ AGENT_KIND=openai DOWNSTREAM_URL=https://api.openai.com DOWNSTREAM_API_KEY=sk-..
 | `PORTAL_OIDC_JWKS_URI` | `${issuer}/api/auth/jwks` | JWKS endpoint used to verify EdDSA signatures. |
 | `PORTAL_OIDC_AUDIENCE` | `ci-even` | Allowed `aud` for glasses tokens (CI-Portal sets `aud === client_id`). Keep other clients out unless explicitly needed. |
 | `PORTAL_OIDC_SUBJECT` | *(empty; OIDC denied)* | The owner account's Portal JWT `sub`. Required for Portal token access; another account's valid token is rejected. |
-| `PORTAL_OIDC_ALLOWED_KINDS` | `openai,local-llm,memory,hermes,openclaw` | Targets an owner-issued Portal token may select. Coding CLIs require explicit opt-in. `auto` is checked after it resolves to a real target; memory augmentation requires `memory`. |
+| `PORTAL_OIDC_ALLOWED_KINDS` | `openai,local-llm,memory,hermes,openclaw` | Targets an owner-issued Portal token may select. OpenCode and coding CLIs require explicit opt-in. `auto` is checked after it resolves to a real target; memory augmentation requires `memory`. |
 | `HERMES_GATEWAY_URL` | *(unset)* | Hermes agent gateway base URL (OpenAI-compatible, e.g. `http://<hub>:8642`). Registers the `hermes` target. |
 | `HERMES_APP_SEED` | *(unset)* | Hermes gateway bearer token. |
 | `CI_SERVER_URL` | *(unset)* | CI-Server ("Companion Memory") base URL (e.g. `http://<hub>:3030`). Registers the `memory` target. |
@@ -95,6 +118,16 @@ The hub ships as a CI-Hub marketplace app — **Companion Glasses Bridge** (`ci-
 | `CI_SERVER_TOKEN` | `CI_SERVER_API_KEY` alias | — |
 
 Inference and Memory endpoints are injected automatically. Portal sign-in also needs `PORTAL_OIDC_SUBJECT` set to the owning account's JWT `sub`; without it, Portal tokens are denied. Optional extras remain opt-in via the app's install form (or plain env when running the image by hand): `HERMES_GATEWAY_URL` / `HERMES_APP_SEED` for the `hermes` target and `OPENCLAW_GATEWAY_URL` / `OPENCLAW_TOKEN` for `openclaw`. Standalone clients may use `HUB_TOKEN`; the protected glasses deployment should set `PORTAL_OIDC_ONLY=true` so a stale static token cannot override owner-scoped access. Voice transcription through this bridge needs `STT_URL` configured; without it the endpoint returns `501`.
+
+To enable OpenCode, run its v2 server with `OPENCODE_PASSWORD` and configure the
+Bridge with its internal `OPENCODE_SERVER_URL` plus the matching
+`OPENCODE_SERVER_PASSWORD`. Add `opencode` to
+`PORTAL_OIDC_ALLOWED_KINDS` for the paired owner. The Bridge reads the server's
+visible primary agents from `/api/agent`, returns `opencode/<agent-id>` in
+`/v1/targets`, and rechecks an agent on every turn. It creates native sessions
+itself; client-supplied OpenCode session IDs, directories, permissions, and
+tool responses are never accepted. Existing OpenCode permission prompts stay
+in OpenCode and are not approved by the glasses.
 
 The same image runs standalone:
 
@@ -137,6 +170,7 @@ image does not establish an owner-gated Public web route or a working G2 beta.
 | `local-llm` | ✅ | ❌ | Same shape; convention for Ollama / vLLM on the Hub. |
 | `hermes` | ✅ | ❌ | Forwards to the Hermes agent gateway (OpenAI-shaped); token held server-side. |
 | `openclaw` | ✅ | ❌ | Forwards to an OpenClaw Gateway; strips code blocks and link clutter for the HUD. |
+| `opencode` | ✅ | ❌ | Uses a configured OpenCode v2 server and its own Bridge-created native sessions. Discovers visible primary agents; never grants native permissions. |
 | `memory` | ✅ | ❌ | Recalls from CI-Server ("Companion Memory") and streams the block back; api-key held server-side. |
 | `claude-cli` | ✅ | ✅ | Spawns `claude -p --input-format stream-json --output-format stream-json --session-id <id>`. |
 | `codex-cli` | ✅ | ❌ | Spawns read-only `codex exec --json -`, then `codex exec resume --json <thread-id> -`. Current exec mode has no interactive approval channel. |
@@ -150,6 +184,11 @@ Memory is also a *layer*, not just a target. Any chat request carrying
 ```
 
 is augmented when `CI_SERVER_URL` is configured (and the selected target isn't `memory` itself — recall-around-recall is meaningless):
+
+The native `opencode` route currently rejects `use_memory` with `422` because
+it sends the latest user prompt to its own session and does not consume the
+middleware's added system message. This prevents a false claim that recall
+reached OpenCode.
 
 1. **Recall** — the last user message is POSTed to `${CI_SERVER_URL}${CI_SERVER_MEMORY_PATH}` (`x-api-key` auth); a non-empty memory block is prepended to the conversation as a system message (`Relevant memories about the user (from Companion Memory): …`).
 2. **Chat** — the selected adapter runs unchanged; every event streams through as-is.

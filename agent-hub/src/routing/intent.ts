@@ -66,6 +66,14 @@ const RULES: IntentRule[] = [
     ],
   },
   {
+    kind: 'opencode',
+    strip: true,
+    patterns: [
+      /^ask\s+open\s*code\b[,:]?\s*/i,
+      /^open\s*code,\s*/i,
+    ],
+  },
+  {
     kind: 'claude-cli',
     strip: true,
     patterns: [/^ask\s+claude\b[,:]?\s*/i, /^claude,\s*/i],

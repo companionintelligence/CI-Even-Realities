@@ -313,11 +313,14 @@ describe('withMemoryAugment', () => {
       turnPath: '/api/memory/turn',
     });
     await collect(wrapped.run(chatReq('q'), CTX));
-    await settle();
+    // Write-back is intentionally fire-and-forget; wait for its observed
+    // failure instead of assuming a 100 ms scheduler window under CI load.
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('write-back 404'));
+    }, { timeout: 2_000 });
     expect(up.recalls).toHaveLength(0);
     expect(up.turns).toHaveLength(0);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('recall 404'));
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('write-back 404'));
   });
 
   it('skips write-back when the inner adapter errors', async () => {

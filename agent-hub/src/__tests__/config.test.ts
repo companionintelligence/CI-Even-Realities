@@ -63,6 +63,8 @@ describe('loadConfig', () => {
       expect(cfg.hermesGatewayUrl).toBe('');
       expect(cfg.ciServerUrl).toBe('');
       expect(cfg.sttUrl).toBe('');
+      expect(cfg.opencodeServerUrl).toBe('');
+      expect(cfg.opencodePassword).toBe('');
     });
 
     it('defaults memory/turn paths', () => {
@@ -125,7 +127,7 @@ describe('loadConfig', () => {
     it('accepts every known BackendKind, including auto', () => {
       const kinds = [
         'openai', 'local-llm', 'claude-cli', 'codex-cli',
-        'hermes', 'memory', 'openclaw', 'auto',
+        'hermes', 'memory', 'openclaw', 'opencode', 'auto',
       ];
       for (const k of kinds) {
         expect(loadConfig({ AGENT_KIND: k }).agentKind).toBe(k);

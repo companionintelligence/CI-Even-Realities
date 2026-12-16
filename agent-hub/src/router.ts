@@ -9,6 +9,9 @@
  *   POST /v1/sessions/:id/approve      — Approve/deny an outstanding prompt
  *   POST /v1/sessions/:id/cancel       — Cancel a session's in-flight turn
  *   GET  /v1/capabilities              — Authenticated routes available to this principal
+ *   GET  /v1/targets                   — Configured agents and live pool models
+ *   GET  /v1/conversations            — Owner's bounded recent turns
+ *   GET  /v1/conversations/:id        — Owner's archived turn details
  *   GET  /healthz                      — Liveness
  */
 
@@ -16,13 +19,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import type { Adapter, BackendKind, ChatRequest } from './adapters/Adapter.ts';
 import { writeSSEHead } from './sse.ts';
-import { bindSession, getSession, getSessionPrincipal } from './sessions.ts';
+import { bindSession, getSession, getSessionPrincipal, getSessionRoute } from './sessions.ts';
 import { startTurn, getTurn, cancelTurn } from './streamBuffer.ts';
 import type { HubConfig } from './config.ts';
 import { makePortalVerifier, type PortalTokenVerifier } from './auth.ts';
 import { classifyIntent } from './routing/intent.ts';
 import { wantsMemoryAugment, withMemoryAugment } from './middleware/memory.ts';
 import { handleTranscription } from './stt.ts';
+import { discoverTargets } from './targets.ts';
+import { ConversationArchive } from './conversations.ts';
 
 export interface RouterDeps {
   config: HubConfig;
@@ -73,6 +78,8 @@ interface AdapterSelection {
   autoRoutedKind?: BackendKind;
 }
 
+type SelectionResult = AdapterSelection | { error: 'unknown_target' | 'target_unavailable' };
+
 /**
  * Fallback chain when 'auto' classification lands on an unregistered target:
  * defaultKind when it is a real registered kind, else 'local-llm', else the
@@ -99,17 +106,19 @@ function selectAdapter(
   body: ChatRequest,
   registry: Map<BackendKind, Adapter>,
   defaultKind: BackendKind
-): AdapterSelection {
+): SelectionResult {
   const raw = body.metadata?.['agent_kind'];
-  const requested = typeof raw === 'string' ? (raw as BackendKind) : undefined;
-  const kind =
-    requested && (requested === 'auto' || registry.has(requested))
-      ? requested
-      : defaultKind;
+  // An explicit route must never silently become a different agent. That
+  // could send private prompts to a target the wearer did not choose.
+  if (raw !== undefined && (typeof raw !== 'string' ||
+      (raw !== 'auto' && !registry.has(raw as BackendKind)))) {
+    return { error: 'unknown_target' };
+  }
+  const kind = raw === undefined ? defaultKind : raw as BackendKind;
 
   if (kind !== 'auto') {
-    const adapter =
-      registry.get(kind) ?? (registry.values().next().value as Adapter);
+    const adapter = registry.get(kind);
+    if (!adapter) return { error: 'target_unavailable' };
     return { adapter, body };
   }
 
@@ -138,6 +147,9 @@ function selectAdapter(
       };
     }
   } else {
+    // The wearer explicitly addressed an agent in the utterance. A missing
+    // agent is an error, not a reason to answer from the default LLM.
+    if (intent.kind !== 'local-llm') return { error: 'target_unavailable' };
     resolved = autoFallback(registry, defaultKind);
   }
   return {
@@ -156,6 +168,9 @@ function isServedPath(rawUrl: string): boolean {
   return (
     path === '/healthz' ||
     path === '/v1/capabilities' ||
+    path === '/v1/targets' ||
+    path === '/v1/conversations' ||
+    /^\/v1\/conversations\/[^/]+$/.test(path) ||
     path === '/v1/chat/completions' ||
     path.startsWith('/v1/chat/completions/stream') ||
     path === '/v1/audio/transcriptions' ||
@@ -166,6 +181,7 @@ function isServedPath(rawUrl: string): boolean {
 export function makeRouter(deps: RouterDeps) {
   const verifier = deps.verifier ?? makePortalVerifier(deps.config);
   const { registry, defaultKind } = resolveRegistry(deps);
+  const conversations = new ConversationArchive();
   return async function route(
     req: IncomingMessage,
     res: ServerResponse
@@ -260,8 +276,45 @@ export function makeRouter(deps: RouterDeps) {
       return;
     }
 
+    if (method === 'GET' && url === '/v1/targets') {
+      const result = await discoverTargets(deps.config, registry, auth.allowedKinds);
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(result));
+      return;
+    }
+
+    if (method === 'GET' && url === '/v1/conversations') {
+      if (!auth.principal.startsWith('portal:')) { forbidden(res); return; }
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(conversations.list(auth)));
+      return;
+    }
+
+    const conversationMatch = url.match(/^\/v1\/conversations\/([^/?]+)$/);
+    if (method === 'GET' && conversationMatch) {
+      if (!auth.principal.startsWith('portal:')) { forbidden(res); return; }
+      const id = conversationMatch[1]!;
+      // Session IDs admitted by chat use this same safe alphabet. Malformed
+      // percent escapes must not turn a read-only lookup into a 500.
+      const result = /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+        ? conversations.detail(auth, id)
+        : undefined;
+      res.writeHead(result ? 200 : 404, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(result ?? { error: 'not_found' }));
+      return;
+    }
+
     if (method === 'POST' && url === '/v1/chat/completions') {
-      return handleChatCompletions(req, res, registry, defaultKind, deps.config, auth);
+      return handleChatCompletions(req, res, registry, defaultKind, deps.config, auth, conversations);
     }
 
     if (method === 'GET' && url.startsWith('/v1/chat/completions/stream')) {
@@ -341,7 +394,8 @@ async function handleChatCompletions(
   registry: Map<BackendKind, Adapter>,
   defaultKind: BackendKind,
   cfg: HubConfig,
-  auth: AuthContext
+  auth: AuthContext,
+  conversations: ConversationArchive
 ): Promise<void> {
   let body: ChatRequest;
   try {
@@ -354,7 +408,24 @@ async function handleChatCompletions(
     return;
   }
 
+  if (!body || typeof body !== 'object' ||
+      typeof body.model !== 'string' || !body.model || body.model.length > 160 ||
+      !Array.isArray(body.messages) ||
+      (body.metadata !== undefined && (typeof body.metadata !== 'object' ||
+        body.metadata === null || Array.isArray(body.metadata)))) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'bad_request' }));
+    return;
+  }
+
   const selection = selectAdapter(body, registry, defaultKind);
+  if ('error' in selection) {
+    res.writeHead(selection.error === 'unknown_target' ? 400 : 404, {
+      'Content-Type': 'application/json',
+    });
+    res.end(JSON.stringify({ error: selection.error }));
+    return;
+  }
   let adapter = selection.adapter;
   body = selection.body;
 
@@ -367,6 +438,16 @@ async function handleChatCompletions(
     (body.metadata?.['use_memory'] === true && !auth.allowedKinds.has('memory'))
   )) {
     forbidden(res);
+    return;
+  }
+
+  // The native OpenCode adapter sends only the latest user prompt. The
+  // current Memory middleware adds recall as a system message, which that
+  // adapter would intentionally discard. Refuse the combination rather than
+  // claiming Memory was applied to an OpenCode turn.
+  if (adapter.kind === 'opencode' && body.metadata?.['use_memory'] === true) {
+    res.writeHead(422, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'memory_augmentation_unsupported' }));
     return;
   }
 
@@ -389,13 +470,35 @@ async function handleChatCompletions(
     typeof body.metadata?.['session_id'] === 'string'
       ? (body.metadata['session_id'] as string)
       : null;
+  if (metaSessionId !== null && !/^[a-zA-Z0-9_-]{1,128}$/.test(metaSessionId)) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'invalid_session_id' }));
+    return;
+  }
   const sessionId = metaSessionId ?? randomUUID();
   const existingPrincipal = getSessionPrincipal(sessionId);
   if (existingPrincipal && existingPrincipal !== auth.principal) {
     forbidden(res);
     return;
   }
-  bindSession(sessionId, adapter, auth.principal);
+  const route = {
+    kind: adapter.kind,
+    model: body.model,
+    useMemory: body.metadata?.['use_memory'] === true,
+  };
+  const existingRoute = getSessionRoute(sessionId);
+  if (existingRoute && (existingRoute.kind !== route.kind ||
+      existingRoute.model !== route.model || existingRoute.useMemory !== route.useMemory)) {
+    forbidden(res);
+    return;
+  }
+  const archiveInput = { sessionId, ...route, messages: body.messages };
+  if (!conversations.canBind(auth, archiveInput)) {
+    forbidden(res);
+    return;
+  }
+  bindSession(sessionId, adapter, auth.principal, route);
+  const turn = conversations.begin(auth, archiveInput);
 
   const ac = new AbortController();
 
@@ -414,9 +517,13 @@ async function handleChatCompletions(
         sessionId,
         signal: ac.signal,
       })) {
-        if (evt.type === 'text') text += evt.delta;
+        if (evt.type === 'text') {
+          text += evt.delta;
+          turn.append(evt.delta);
+        }
         else if (evt.type === 'error') {
           errorMessage = evt.message;
+          turn.error();
           break;
         }
         // status / permission_prompt events have no representation in the
@@ -424,6 +531,10 @@ async function handleChatCompletions(
       }
     } catch (e) {
       errorMessage = (e as Error).message;
+      turn.error();
+    } finally {
+      if (ac.signal.aborted) turn.error();
+      turn.complete();
     }
     if (errorMessage) {
       res.writeHead(502, { 'Content-Type': 'application/json' });
@@ -474,10 +585,15 @@ async function handleChatCompletions(
       signal: ac.signal,
     })) {
       buffer.push(evt);
+      if (evt.type === 'text') turn.append(evt.delta);
+      if (evt.type === 'error') turn.error();
     }
   } catch (e) {
+    turn.error();
     buffer.push({ type: 'error', message: (e as Error).message });
   } finally {
+    if (ac.signal.aborted) turn.error();
+    turn.complete();
     buffer.finish();
   }
 }

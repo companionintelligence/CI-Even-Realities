@@ -12,12 +12,18 @@ import type { Adapter } from './adapters/Adapter.ts';
 interface SessionBinding {
   adapter: Adapter;
   principal: string;
+  route?: { kind: Adapter['kind']; model: string; useMemory: boolean };
 }
 
 const sessions = new Map<string, SessionBinding>();
 
-export function bindSession(sessionId: string, adapter: Adapter, principal = 'dev'): void {
-  sessions.set(sessionId, { adapter, principal });
+export function bindSession(
+  sessionId: string,
+  adapter: Adapter,
+  principal = 'dev',
+  route?: SessionBinding['route']
+): void {
+  sessions.set(sessionId, { adapter, principal, route });
 }
 
 export function getSession(sessionId: string): Adapter | undefined {
@@ -26,6 +32,10 @@ export function getSession(sessionId: string): Adapter | undefined {
 
 export function getSessionPrincipal(sessionId: string): string | undefined {
   return sessions.get(sessionId)?.principal;
+}
+
+export function getSessionRoute(sessionId: string): SessionBinding['route'] {
+  return sessions.get(sessionId)?.route;
 }
 
 export function dropSession(sessionId: string): void {
