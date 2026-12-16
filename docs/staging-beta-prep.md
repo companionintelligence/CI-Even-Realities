@@ -1,21 +1,75 @@
-# G2 CES staging beta branch
+# G2 CES staging beta
 
-This branch prepares a **private test build** against the isolated Companion
-Portal staging issuer. It is intentionally separate from `main`: the public
-source keeps the production issuer. A fresh install starts in Companion OIDC
-mode with `https://hub.companionintel.com/api/auth`, and the package manifest
-currently allows only the staging Portal origin. Existing saved settings can
-override defaults; the named beta test must use a fresh app install or inspect
-and reset its saved settings.
+## Installed package
 
-The **full 0.5.4 beta** has no package from this branch. The strict release check exits
-because a second, verified HTTPS Bridge origin is absent. Do not substitute a
-wildcard, a local IP, a guest loopback address, or the future public gateway
-hostname before it serves an owner-bound Bridge.
+[CI Companion 0.5.4](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses)
+was uploaded privately on 16 December 2026. The owner updated from 0.5.3 in
+Even App’s Developer hub and launched the full app. The Home screen reported
+“Even app ready”. Settings showed the paired Bridge, confirmed staging
+discovery and opened the Portal sign-in page.
+
+This package is tied to the CES demo Hub and a single registered staging
+owner. Keep it off the public channel. Production needs a general gateway and
+separate QA. No private token, tester address or subject belongs in the build.
+
+| Item | Value |
+| --- | --- |
+| Source | `a43c60f42d35af0e7977f371bf247c9f6009a0dc` |
+| SHA-256 | `8647a69e2213c33f3e4bd23f4fac382a6f50b4736b932f5af6103a7350973236` |
+| Package | `com.companionintelligence.ciglasses`, 183,804 bytes, EHPK |
+| Toolchain | Node 20.19.0, Even CLI 0.3.1, SDK 0.0.16, minimum Even App 2.2.10 |
+| Checks | 336 app tests and 6 allowlist tests passed. Lint reported 15 warnings and no errors. |
+| Staging Portal | [Exact WebView origin change](https://github.com/companionintelligence/CI-Portal/commit/690140de3ec75db6bead0479f719608e235ce6f4) deployed to staging only |
+
+Build from `ci-glasses-app/` at the recorded revision using locked dependencies
+and `npm run pack:ehpk`. The optional CLI availability check requires a CLI
+login. The signed-in publisher accepted the actual upload. Verify the package
+hash before using a local copy. Even builds are immutable. Increment the
+version for a replacement.
+
+## Route and identity
+
+The manifest and CSP allow only the staging Portal and the exact installed
+Glasses Bridge HTTPS origin. The two URLs are in `ci-glasses-app/app.json`.
+Use the shipped defaults for the demo. Existing local settings can override
+them. Verify Companion sign-in mode, model `ci-companion`, route `local-llm`,
+Chat Completions and the exact Bridge URL with no trailing slash. Speech
+uses `Systran/faster-whisper-tiny`. Keep Memory augmentation off. This guest
+has no configured Memory or agent gateways. Native Even Terminal is separate.
+
+The paired Hub passed its public health check. The installed Marketplace
+Bridge matches the 0.1.1 catalog digest and requires a current staging owner.
+On a host, the owner completed authorization code + PKCE. A second exchange
+with the observed phone origin and full app scopes also succeeded. The
+[network preflight](g2-network-origin.md#safe-internal-ces-path) passed with
+Memory disabled. Anonymous calls were denied. Authenticated chat streamed
+the correct arithmetic result and a synthetic WAV yielded 11 words. Both
+requests passed the WebView origin check. No test token was copied to the phone.
+
+The installed WebView used `http://127.0.0.1:26102` across launches and the
+0.5.4 update. If the port changes, check Settings → Staging sign-in diagnostics
+again. A new staging deployment can also replace the Portal patch while its
+source remains on a topic branch. Never wildcard the loopback port or enable
+cookies for the app’s API calls. Follow the [guest recovery guide](ces-g2-guest-recovery.md)
+after a Hub or Bridge update.
+
+## Device acceptance
+
+1. Verify the owner is Active and 0.5.4 is the selected build in
+   [Even Beta](https://hub.evenrealities.com/docs/test/beta-testing). Install
+   from the beta tester section and check for the glasses menu entry.
+2. Sign in through staging Portal in the installed phone app. Confirm the
+   signed-in account, run Test Connection and send a short typed question.
+3. Hold the G2 touchbar, speak a question and release. Check transcription,
+   the physical lenses and a second turn. Verify the phone microphone with a
+   separate deliberate recording. Exercise pause, exit, relaunch, refresh
+   and a five-minute phone lock. Record failures by build and surface.
+4. Keep public review separate. Confirm denial of a valid non-owner token
+   and complete the reviewer account, listing and public gateway work first.
 
 ## Owner display check
 
-On 2026-12-16 the [Even publisher](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses/builds)
+On 2026-12-16 the [Even publisher](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses)
 listed **0.5.3 Private** alongside **0.5.2 Rejected**. The 0.5.3 build came
 from the separate `preview/` target at `ca0fed362eacaee657ce39d8402e3d0e785b59b3`.
 It is 160,054 bytes with SHA-256
@@ -46,27 +100,3 @@ or token exchange. Never grant a wildcard or opaque origin access to tokens.
 Later source revisions use “Send a note” in the diagnostic, wait for image
 acknowledgment before showing the orbit on the phone, and guard repeat taps
 and clear retries. These changes are **not in the uploaded 0.5.3 package**.
-
-## Full beta checklist
-
-1. The staging issuer is deployed and the test owner is enrolled. Confirm
-   the installed origin, verify the owner's sign-in, and check that an
-   unenrolled subject stays denied.
-2. Pair the isolated CES Hub guest to staging Portal, sync only the approved
-   staging Bridge listing, and install its pinned public image. Keep the
-   separate staging speech endpoint private and verify the owner-bound Hub
-   route, model generation, transcription, and Memory turn before exposing it.
-3. Give that installed Bridge one exact public HTTPS origin through Hub's
-   authenticated route. Observe a successful phone WebView CORS preflight and
-   reject redirects. Then add that origin to `app.json` beside the staging
-   Portal origin, and set `baseUrl`/`hubBaseUrl` defaults to the matching
-   Bridge route in this branch. Test the changed defaults and origin guard.
-4. Build on the validated Node 20.19.0 toolchain with the pinned Even CLI, record
-   commit and SHA-256, and upload the **new** package to the existing plugin
-   ID. Assign Beta, invite an Active tester, and validate the named packaged
-   phone and G2. Only after that should the listing images and public review
-   move forward.
-
-The strict `check:allowlist -- --require-bridge` failure means full beta
-packaging has **not** passed. Keep the installed owner preview, local source
-checks and beta acceptance results separate.

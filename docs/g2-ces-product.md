@@ -113,7 +113,11 @@ and rotate it when the owner unbinds the phone or glasses.
 
 ## Release slices
 
-### 1. Recover the 0.5.4 private beta
+### 1. Verify the 0.5.4 staging beta
+
+The [installed build record](staging-beta-prep.md) tracks this owner’s private
+installation and the device checks. The package in that record supersedes
+the earlier draft. Its single-Hub configuration is specific to this owner.
 
 1. Build from a reviewed commit that includes the G2 event-capture and menu
    fixes. The old draft predates those fixes. On December 16, 2026, Even Hub

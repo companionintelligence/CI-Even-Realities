@@ -14,7 +14,16 @@ destination; packaging still needs a distinct, verified HTTPS app route.
 Select the matching issuer in phone Settings and pair the Bridge's Hub to that
 issuer before testing owner authentication.
 
-## Current route status (2026-12-15)
+## CES staging route (2026-12-16)
+
+The [owner package and checks](staging-beta-prep.md) now use the official
+Bridge on the paired demo Hub and an exact staging Portal origin. The host
+preflight passed for local chat and transcription. Omit `G2_REQUIRE_MEMORY`
+for this guest. Use the stricter example below only for a demo that includes
+Memory. The [guest recovery guide](ces-g2-guest-recovery.md) covers route
+changes after updates. This deployment has no general public gateway.
+
+## Earlier route assessment (2026-12-15)
 
 - The Portal OIDC issuer is `https://hub.ci.computer`; the setup site
   `https://er.ci.computer` is a static Cloudflare Worker. Neither currently
