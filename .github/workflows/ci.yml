@@ -77,8 +77,7 @@ jobs:
             echo '::notice title=EHPK deferred::No verified Bridge origin is declared; source checks and build passed, package artifact skipped.'
           fi
 
-      # `evenhub pack` exits 0 even when it rejects app.json or cannot pack, so
-      # the file itself is what proves this step worked.
+      # Require a nonempty EHPK even after the pinned CLI reports success.
       - name: Pack .ehpk
         if: steps.package.outputs.ready == 'true'
         run: |

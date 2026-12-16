@@ -121,7 +121,7 @@ pushing:
 cd ci-glasses-app
 NODE_AUTH_TOKEN=<your-github-pat> npm install
 npm run typecheck && npm run lint && npm test
-rm -f ci-companion.ehpk && npm run pack:ehpk && ls -l ci-companion.ehpk  # evenhub pack exits 0 even when it fails
+rm -f ci-companion.ehpk && npm run pack:ehpk && ls -l ci-companion.ehpk  # verify a fresh package exists
 
 # agent-hub (no private deps, no token needed)
 cd ../agent-hub

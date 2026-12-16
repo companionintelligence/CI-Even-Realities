@@ -20,12 +20,11 @@ Track the remediation in [CI-Engineering #564](https://github.com/companionintel
 
 ## Release runbook (macOS)
 
-Run these commands on your Mac. The project locks `evenhub-cli` 0.1.13 for
-reproducible packaging. Its CLI has no `upload` command. The verified 0.3.1 CLI
+Run these commands on your Mac. The project locks `evenhub-cli` 0.3.1 and
+packs with the explicit `@evenrealities/even_hub_sdk` 0.0.16 floor. The CLI
 supports account checks, app creation, upload, beta assignment, and tester
-management. Use that version separately for distribution; public review and
-publishing still happen in the developer portal. CLI upload has not been tested
-with our publisher account.
+management; public review and publishing still happen in the developer
+portal. CLI upload has not been tested with our publisher account.
 
 **Prerequisites:** Node 20.19+ (what CI uses), `gh` logged in (`gh auth status`) —
 `@companionintelligence/*` packages come from the private GitHub Packages
@@ -99,8 +98,9 @@ open -R ci-companion.ehpk     # reveal it in Finder
 ```
 
 `ci-companion.ehpk` is a binary with an `EHPK` magic header, not a zip.
-`evenhub pack` exits 0 even when it rejects `app.json` or cannot pack, so go by
-whether the file is there, not by the exit code.
+The pinned CLI 0.3.1 returns a nonzero status for an invalid manifest. Verify
+that it also wrote a nonempty file with the `EHPK` header before distributing
+the package.
 
 #### Or let GitHub build it
 
@@ -260,14 +260,14 @@ The portal validates `app.json` against a fixed schema. The current file is:
 }
 ```
 
-### Field constraints (verified against `evenhub-cli@0.1.13`)
+### Field constraints (verified against `evenhub-cli@0.3.1`)
 
 | Field | Rule |
 |---|---|
 | `package_id` | Reverse-DNS. **Each segment must start with a lowercase letter and contain only `[a-z0-9]`** — no hyphens, no underscores. |
 | `edition` | Must be exactly `"202601"` (the manifest spec edition, not a release date). |
 | `version` | Semver. Bump on every portal upload. |
-| `min_app_version` | Minimum Even Hub mobile app version. `2.2.10` is the current floor — set by `@evenrealities/even_hub_sdk`'s own declared `minAppVersion`; bump alongside `min_sdk_version` on every SDK upgrade. |
+| `min_app_version` | Minimum Even Hub mobile app version. The packer stamps `2.2.10` for SDK 0.0.16 with `--sdk-ver 0.0.16`; bump the SDK pin and check the resulting floor on every SDK upgrade. |
 | `min_sdk_version` | Minimum `@evenrealities/even_hub_sdk` version your code requires. Match your `dependencies` entry. |
 | `entrypoint` | Must exist inside the packed `dist/` folder. |
 | `permissions[].name` | One of: `g2-microphone`, `phone-microphone`, `album`, `location`, `network`, `camera`. |
@@ -346,8 +346,8 @@ The Even Hub simulator (`evenhub-simulator http://<LAN-IP>:5173`) covers the sam
 ## Distribution paths
 
 See [Release runbook (macOS)](#release-runbook-macos), steps 4–7. Keep the
-project's locked 0.1.13 packer for the EHPK and use CLI 0.3.1 to upload and
-assign beta once the publisher account is signed in. Use the portal for store
+project's locked 0.3.1 CLI for the EHPK, upload and beta assignment once the
+publisher account is signed in. Use the portal for store
 artwork, privacy information, public review, and publishing.
 
 ---

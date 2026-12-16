@@ -64,7 +64,7 @@ Key packages:
 | Package | Description |
 |---|---|
 | `@evenrealities/even_hub_sdk` | Official Even Hub SDK |
-| `@evenrealities/evenhub-cli` | The `evenhub` CLI. The locked 0.1.13 does login, init, pack and QR dev mode; releases from 0.2.0 add `create` and `upload` (not tried here) |
+| `@evenrealities/evenhub-cli` | The `evenhub` CLI. The locked 0.3.1 supports login, pack, upload, beta assignment, and QR dev mode; publisher-account upload remains untested here. |
 | `@evenrealities/evenhub-simulator` | Desktop simulator for Even Hub apps |
 | `@jappyjan/even-better-sdk` | Community SDK wrapper |
 
@@ -179,7 +179,7 @@ Even Hub apps are packaged as `.ehpk` bundles using the `evenhub` CLI (package `
 npm run pack:ehpk  # from ci-glasses-app; checks exact Portal and Bridge origins first
 ```
 
-The locked 0.1.13 has no upload or publish command: upload the `.ehpk` by hand in the developer console. Releases from 0.2.0 add `create` and `upload`, which have not been tried here; public review and publishing stay in the portal. See [`PUBLISHING.md`](../PUBLISHING.md).
+The locked 0.3.1 CLI supports `upload` and beta assignment; public review and publishing stay in the portal. See [`PUBLISHING.md`](../PUBLISHING.md).
 
 Add `*.ehpk` to `.gitignore` — it is a build artifact, not source.
 
