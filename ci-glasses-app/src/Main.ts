@@ -71,6 +71,11 @@ async function main(): Promise<void> {
   const authStore = new AuthStore(oidcClient, localStoragePort);
   await authStore.load();
 
+  function applyOidcSettings(): void {
+    oidcClient.updateConfig(oidcConfigFromSettings());
+    void authStore.invalidateForCurrentConfig().catch(() => undefined);
+  }
+
   let tokenProvider: TokenProvider;
   function refreshTokenProvider(): void {
     const c = settings.get();
@@ -107,7 +112,7 @@ async function main(): Promise<void> {
     isSignedIn: () => authStore.isSignedIn(),
     getIdentity: () => authStore.getIdentity(),
     signIn: async () => {
-      oidcClient.updateConfig(oidcConfigFromSettings());
+      applyOidcSettings();
       await oidcClient.redirectToLogin();
     },
     signOut: async () => {
@@ -116,14 +121,14 @@ async function main(): Promise<void> {
       refreshTokenProvider();
     },
     completeManual: async (input: string) => {
-      oidcClient.updateConfig(oidcConfigFromSettings());
+      applyOidcSettings();
       const tokens = await oidcClient.completeLoginFromRedirect(input);
       await authStore.signIn(tokens);
       settings.set({ authMode: 'oidc' });
       refreshTokenProvider();
     },
     applyConfig: () => {
-      oidcClient.updateConfig(oidcConfigFromSettings());
+      applyOidcSettings();
       refreshTokenProvider();
     },
   };

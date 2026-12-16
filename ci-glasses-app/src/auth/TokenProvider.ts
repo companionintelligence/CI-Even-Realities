@@ -81,6 +81,9 @@ export async function authedFetch(
     throw new Error('Backend authentication changed. Reconnect before sending a request.');
   }
   let bearer = provider ? await provider.getBearer() : (authMode === 'oidc' ? undefined : (fallbackKey || undefined));
+  if (authMode === 'oidc' && !bearer) {
+    throw new Error('Companion sign-in is required before sending a request.');
+  }
   const request = (value: string | undefined) => {
     const init = buildInit(value);
     return fetch(url, { ...init, redirect: init.redirect === 'manual' ? 'manual' : 'error' });
@@ -90,5 +93,8 @@ export async function authedFetch(
   const refreshed = await provider.onUnauthorized();
   if (!refreshed) return res;
   bearer = await provider.getBearer();
+  if (authMode === 'oidc' && !bearer) {
+    throw new Error('Companion sign-in is required before retrying a request.');
+  }
   return request(bearer);
 }

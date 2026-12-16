@@ -93,8 +93,10 @@ The phone app checks HTTPS before retrieving or sending a Companion sign-in
 token for health, capabilities, chat, speech, and session actions. It refuses
 redirects on credentialed requests. OIDC discovery also rejects insecure
 issuer, token, and userinfo endpoints before an access or refresh token is
-sent. A saved local HTTP Hub preset works only
-with API key mode for development; switching to Companion sign-in requires
+sent. Saved sessions and pending callbacks are bound to the issuer and public
+client that created them; switching either invalidates the old session before
+refresh or revocation can use the new provider. A saved local HTTP Hub preset
+works only with API key mode for development; switching to Companion sign-in requires
 the verified HTTPS Bridge origin.
 
 ## General release path

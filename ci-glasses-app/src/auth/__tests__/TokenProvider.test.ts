@@ -20,12 +20,13 @@ describe('authedFetch', () => {
     });
   });
 
-  it('does not fall back to a saved static key when OIDC yields no token', async () => {
+  it('refuses an OIDC request before sending private payloads when no token is available', async () => {
     const provider: TokenProvider = { kind: 'oidc', getBearer: async () => undefined };
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
     vi.stubGlobal('fetch', fetchMock);
-    await authedFetch(provider, 'saved-key', secureUrl, 'oidc', initFor);
-    expect(fetchMock.mock.calls[0]?.[1].headers).toEqual({});
+    await expect(authedFetch(provider, 'saved-key', secureUrl, 'oidc', initFor))
+      .rejects.toThrow(/sign-in is required/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('allows a static key on local HTTP in API key mode', async () => {
@@ -85,6 +86,21 @@ describe('authedFetch', () => {
     expect(res.status).toBe(200);
     expect(seen).toEqual(['Bearer stale', 'Bearer fresh']);
     expect(provider.onUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it('refuses an anonymous retry if a refresh says success but no token remains', async () => {
+    let bearer: string | undefined = 'stale';
+    const provider: TokenProvider = {
+      kind: 'oidc', getBearer: async () => bearer,
+      onUnauthorized: async () => { bearer = undefined; return true; },
+    };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(authedFetch(provider, undefined, secureUrl, 'oidc', initFor))
+      .rejects.toThrow(/sign-in is required/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1].headers).toEqual({ Authorization: 'Bearer stale' });
   });
 
   it('does not retry when refresh fails or when using a static provider', async () => {
