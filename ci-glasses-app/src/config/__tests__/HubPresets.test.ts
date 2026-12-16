@@ -27,12 +27,20 @@ describe('hubHost', () => {
     expect(hubHost('http://ci-hub.local/')).toBe('http://ci-hub.local');
     expect(hubHost('http://ci-hub.local:5002')).toBe('http://ci-hub.local');
     expect(hubHost('https://hub.ci.computer')).toBe('https://hub.ci.computer');
+    expect(hubHost('https://bridge.example.test:18787/setup')).toBe('https://bridge.example.test:18787');
     expect(hubHost('100.124.211.75')).toBe('http://100.124.211.75');
     expect(hubHost('')).toBe('http://localhost');
   });
 });
 
 describe('hubPresets', () => {
+  it('uses a complete HTTPS Agent Hub origin without changing its port', () => {
+    expect(hubPresets('https://bridge.example.test:18787')[0].patch.baseUrl)
+      .toBe('https://bridge.example.test:18787');
+    expect(hubPresets('https://bridge.example.test')[0].patch.baseUrl)
+      .toBe('https://bridge.example.test');
+  });
+
   it('derives canonical Assistant / Ollama / Hermes / OpenClaw endpoints', () => {
     const presets = hubPresets('http://ci-hub.local');
     const byService = Object.fromEntries(presets.map((p) => [p.service, p]));

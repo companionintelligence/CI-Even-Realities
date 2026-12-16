@@ -203,10 +203,15 @@ Open the **Settings** tab. Two fast paths:
 
 Or configure the **AI Backend** card manually:
 
+During QR development, this can target any phone-reachable backend. A packaged
+Even Hub build can reach only the exact HTTPS origins in `app.json`; the current
+0.5.4 manifest includes CI-Portal only and is waiting for a verified Agent Hub
+origin before beta packaging. `localhost` on the phone is the phone itself.
+
 | Field | Default | Description |
 |---|---|---|
-| Backend URL | `http://localhost:8080` | Base URL of any OpenAI-compatible server |
-| API Key | `ci-local-key` | Bearer token (ignored once you sign in with OIDC) |
+| Backend URL | `http://localhost:8080` | Development placeholder; replace with a phone-reachable, packaged-allowlisted Agent Hub origin |
+| API Key | `ci-local-key` | Standalone development only; the packaged private-beta Bridge requires the Portal owner bearer |
 | Model | `ci-companion` | Model name forwarded to the backend |
 | API Mode | `auto` | `auto` probes the server; or force `completions` / `responses` |
 | Speech-to-text | Whisper-compatible backend | G2 touchbar records from glasses; phone button records from phone; both POST to `/v1/audio/transcriptions` |
@@ -215,11 +220,13 @@ Or configure the **AI Backend** card manually:
 ### 5 — Build for production / Even Hub upload
 
 ```bash
-npm run pack:ehpk   # builds dist/ and writes ci-companion.ehpk
+npm run pack:ehpk   # requires the verified Bridge HTTPS origin in app.json
 ```
 
-Upload `ci-companion.ehpk` by hand in the Even Hub developer console: the locked
-Even Hub CLI (0.1.13) has no upload or publish command.
+This command stops without a package until the Bridge origin is declared.
+Keep the verified package local until the phone/G2 beta gates pass.
+The locked packer (0.1.13) has no upload command; Even Hub CLI 0.3.1 supports
+private upload and beta assignment, while public review remains in the portal.
 [`PUBLISHING.md`](PUBLISHING.md) is the runbook.
 
 GitHub can build the same file: `ci.yml` uploads it as a workflow artifact, and

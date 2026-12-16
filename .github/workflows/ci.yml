@@ -61,9 +61,26 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Check network syntax
+        run: npm run check:allowlist
+
+      - name: Build app
+        run: npm run build
+
+      - name: Check package readiness
+        id: package
+        run: |
+          if npm run check:allowlist -- --require-bridge; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            echo '::notice title=EHPK deferred::No verified Bridge origin is declared; source checks and build passed, package artifact skipped.'
+          fi
+
       # `evenhub pack` exits 0 even when it rejects app.json or cannot pack, so
       # the file itself is what proves this step worked.
       - name: Pack .ehpk
+        if: steps.package.outputs.ready == 'true'
         run: |
           rm -f ci-companion.ehpk
           npm run pack:ehpk
@@ -74,6 +91,7 @@ jobs:
           sha256sum ci-companion.ehpk
 
       - name: Upload .ehpk
+        if: steps.package.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ci-companion-ehpk

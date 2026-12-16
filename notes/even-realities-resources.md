@@ -176,7 +176,7 @@ WSS is preferred for a voice assistant where you want to stream partial transcri
 Even Hub apps are packaged as `.ehpk` bundles using the `evenhub` CLI (package `@evenrealities/evenhub-cli`):
 
 ```bash
-evenhub pack app.json dist --output ci-companion.ehpk   # in ci-glasses-app: npm run pack:ehpk
+npm run pack:ehpk  # from ci-glasses-app; checks exact Portal and Bridge origins first
 ```
 
 The locked 0.1.13 has no upload or publish command: upload the `.ehpk` by hand in the developer console. Releases from 0.2.0 add `create` and `upload`, which have not been tried here; public review and publishing stay in the portal. See [`PUBLISHING.md`](../PUBLISHING.md).

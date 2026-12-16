@@ -168,7 +168,7 @@ TypeScript is configured with strict mode + `noUnusedLocals` + `noUnusedParamete
 The locked CLI (0.1.13) has no upload or publish command. Build the package, then upload it by hand:
 
 ```bash
-npm run pack:ehpk   # builds dist/ and writes ci-companion.ehpk
+npm run pack:ehpk   # requires the verified Bridge HTTPS origin in app.json
 ```
 
 Upload `ci-companion.ehpk` (not `dist/`) in the [Even Hub developer console](https://hub.evenrealities.com/hub) (needs an Even Realities developer login). [`PUBLISHING.md`](../PUBLISHING.md) is the full runbook.

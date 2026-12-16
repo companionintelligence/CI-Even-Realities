@@ -226,12 +226,38 @@ end
 
 # --- release-ehpk.yml ---
 
+test 'ci: builds source but only packs when a Bridge origin is declared' do
+  ci_steps = steps('ci.yml', 'ci')
+  syntax = ci_steps.index { |step| step['name'] == 'Check network syntax' }
+  build = ci_steps.index { |step| step['name'] == 'Build app' }
+  ready = ci_steps.index { |step| step['name'] == 'Check package readiness' }
+  pack = ci_steps.index { |step| step['name'] == 'Pack .ehpk' }
+  upload = ci_steps.index { |step| step['name'] == 'Upload .ehpk' }
+  check([syntax, build, ready, pack, upload].none?(&:nil?) && syntax < build && build < ready && ready < pack && pack < upload,
+        'network syntax and build must run before conditional package steps')
+  check(ci_steps[ready]['run'].include?('check:allowlist -- --require-bridge'),
+        'package readiness must require the Bridge origin')
+  [pack, upload].each do |index|
+    check(ci_steps[index]['if'] == "steps.package.outputs.ready == 'true'",
+          'package and artifact steps must be conditional on readiness')
+  end
+end
+
 test 'release-ehpk: attaching is opt-in' do
   input = triggers(workflow('release-ehpk.yml')).dig('workflow_dispatch', 'inputs', 'attach_to_draft_release')
   check(input.values_at('type', 'default') == ['boolean', false], "got #{input}")
   job = workflow('release-ehpk.yml').dig('jobs', 'draft-release')
   check(job['if'] == 'inputs.attach_to_draft_release', "draft-release runs on: #{job['if'].inspect}")
   check(job['permissions'] == { 'contents' => 'write' }, "permissions: #{job['permissions']}")
+end
+
+test 'release-ehpk: requires second HTTPS origin syntax before packing' do
+  pack_steps = steps('release-ehpk.yml', 'pack')
+  gate = pack_steps.index { |step| step['name'] == 'Require packaged network destinations' }
+  build = pack_steps.index { |step| step['name'] == 'Pack .ehpk' }
+  check(!gate.nil? && !build.nil? && gate < build, 'network gate must precede packaging')
+  check(pack_steps[gate]['run'] == 'npm run check:allowlist -- --require-bridge',
+        'network gate must require a bridge origin')
 end
 
 test 'release-ehpk: says the artifact of a run can be downloaded' do

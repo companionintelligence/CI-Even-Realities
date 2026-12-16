@@ -75,6 +75,9 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Require packaged network destinations
+        run: npm run check:allowlist -- --require-bridge
+
       # `evenhub pack` exits 0 even when it rejects app.json or cannot pack, so
       # the file itself is what proves this step worked.
       - name: Pack .ehpk
