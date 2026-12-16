@@ -1,4 +1,6 @@
-# Store listing — CI Companion (Even Hub App Store)
+# Connected build listing — CI Companion 0.5.x
+
+For 0.6.0 use the [offline Routines listing](routines-listing.md).
 
 Source of truth for the Even Hub portal listing. Copy these fields into the
 portal's **Apps → New / Update** form. Keep in sync with `app.json` on every

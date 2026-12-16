@@ -1,5 +1,11 @@
 # Publishing — Even Hub App Store
 
+**Routines release 0.6.0** uses the [offline build and QA guide](docs/daily-utility-entry.md)
+and [offline store listing](docs/routines-listing.md). Run `npm run pack:routines`
+from `ci-glasses-app/`. The output is `routines/ci-companion-routines.ehpk`.
+The instructions below describe the separate connected target. Both use the
+same Even project ID, so verify the manifest, version and digest before upload.
+
 End-to-end guide for packaging `ci-glasses-app`, testing a beta on G2, and submitting it to Even Hub. The companion `agent-hub` is a separate Node service users run on their LAN.
 
 **0.5.4 release gate:** `ci-glasses-app/app.json` currently lists only the

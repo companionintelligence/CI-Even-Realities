@@ -1,51 +1,74 @@
-# CI Companion · Daily Utility entry plan
+# CI Companion · Daily Utility · Routines
 
-Internal draft, 16 December 2026. **No challenge entry, review or public release was submitted.**
+**Device record at 13:30 PST on 16 December 2026.** The [Even Hub publisher](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses/builds) showed 0.6.0 in **Beta**. The 0.5.6 connected package remained private. The [listing](routines-listing.md) showed all seven review items checked, the new screenshots and the saved Routines selection. This records the pre-submission state.
 
-**Finish before Sunday, 20 December 2026 at 8 AM in Los Angeles (PST)**, equivalent to 21 December at 00:00 GMT+8. Registration, review approval and public release must all finish by then. There is no grace period. See the [Daily Utility rules](https://hub.evenrealities.com/challenge) and [campaign terms](https://support.evenrealities.com/hc/en-us/articles/18461680167695-Even-Hub-Developer-Campaign-Terms-and-Conditions).
+Complete registration, review approval **and public release before 8 AM Pacific on Sunday, 20 December 2026** (21 December at 00:00 GMT+8). The [Daily Utility rules](https://hub.evenrealities.com/challenge#full-rules) allow no grace period. The [campaign terms](https://support.evenrealities.com/hc/en-us/articles/18461680167695-Even-Hub-Developer-Campaign-Terms-and-Conditions) apply to entries by an authorized representative.
 
-## Recommended track · Routines
+## What changed
 
-Even accepts substantive updates. Choose one track per app. Lead with a short
-pre-departure check. We exercised **Pack for a day trip** with the owner
-account on 0.5.6. The live Hub returned five items. The phone displayed the
-reply in chat and in its G2 preview. Verify actual lens output and resuming a
-chat on the final public candidate before using these claims.
+The [offline release](../ci-glasses-app/routines/app.json) opens a daily departure checklist on G2. Swipe to select an item and tap to check or undo. Checking an item advances to the next unfinished one. Start with Keys, Wallet and Work badge or edit up to eight plain-text labels on the phone. The phone saves progress locally and clears the checks when the local date changes.
 
-**Draft for the connected flow, pending public access and device verification**
+After installation the checklist needs a paired phone running the Even Realities app. It requests no plugin permissions and requires no Companion sign-in, Hub, microphone, remote service or subscription. The [connected CES builds](staging-beta-prep.md) use a separate build target. Use the [offline listing and challenge draft](routines-listing.md) for 0.6.0.
 
-> Before I leave for the day, I ask CI Companion for a short packing list. I
-> can check it on G2 while putting things in my bag, then ask a follow-up
-> about the trip. This update brings the conversation back to the phone’s
-> Chats list. I can return to it while getting ready, even after switching
-> to another Hub conversation. Connected answers require Companion sign-in
-> and a compatible Hub. Voice also requires speech transcription.
+Even rejected 0.5.2 over native exit behavior. In [0.6.0](../ci-glasses-app/src/routines/glasses.ts), a root double-tap requests the system exit dialog with `shutDownPageContainer(1)`. The browser test verifies the request. Confirm the actual dialog, cancellation, exit and phone view closure on the paired device.
 
-**Optional improvement for a public build**
+## Build and test record
 
-Provide a repeatable offline version so reviewers and new users can finish
-the task without setting up the Hub. This is a product recommendation.
-The rules allow dependencies when disclosed. Use this alternative copy only
-after implementing and verifying every step on G2.
+The [release source](https://github.com/companionintelligence/CI-Even-Realities/commit/528c7772e1795d64488d44227d8516bf9e4f0c41) produced two matching packages. The signed-in publisher accepted the upload and displayed the version and changelog. The optional CLI account check required its own login and did not run successfully.
 
-> CI Companion adds a daily departure checklist to your glasses. Before leaving home, swipe through keys, wallet and work badge. Tap to check each item, see what remains and start fresh the next day. The checklist works offline with your phone locked.
+| Check | Evidence at the snapshot |
+| --- | --- |
+| Package | `com.companionintelligence.ciglasses` · 0.6.0 · 92,388 bytes |
+| SHA-256 | `c3b8ee39e6ad49121920755c10e0ecf574f5e1a99ffb29e6771276ab8dc4cec9` |
+| Tooling | Even Hub CLI 0.3.1 · SDK 0.0.16 · minimum Even App 2.2.10 |
+| Automated tests | 405 app tests and six network allowlist tests passed. The allowlist tests cover the connected target. The offline verifier separately checks for an empty permission list and bundled resources. |
+| Browser | 320 and 390 CSS pixels passed with a simulated Even host, ring and glasses input, edit validation, local persistence, date change and native exit request. |
+| Native Even simulator 0.9.5 | Seven 576 × 288 frames passed. Focus and check states matched at launch, after each of three checks, on swipe, undo and redo. No blank slots or overflow. The final console recorded 36 entries, zero errors and zero failed fetches. |
+| Installed iPhone | The owner installed the same 0.6.0 via Developer hub while the build was temporarily private. The phone showed the version, the three default items and no sign-in. Checking Keys changed progress to 1 of 3 and moved selection to Wallet. The publisher then restored Beta. |
 
-## Release gates
+The tester table displayed loading and empty states together and the phone
+did not display the Beta tab. A Developer hub install cannot establish the
+locked-phone Beta behavior. Keep the phone UI evidence separate from wearer
+observations and the native simulator.
 
-- [0.5.6](staging-beta-prep.md) is an owner-only staging beta. Local 0.5.7 addresses sign-in and agent selection. Neither includes an offline checklist. Replace the private demo dependency with a reviewer-accessible flow. Explain all accounts, services and costs.
-- Validate the package. Confirm the exact beta version on the phone and record the G2 firmware. Test first launch, denied permissions and five minutes with the phone locked. Verify G2 and ring controls, system exit on double-tap and launch of Conversate afterward. For the offline option, verify completion without a network and next-day reset.
-- Follow [Even’s review checklist](https://hub.evenrealities.com/docs/ship/app-submission). Refresh screenshots, grayscale artwork, release notes, developer details and privacy disclosures. Use synthetic examples. Exclude credentials and personal data.
+## Reproduce the offline package
 
-## Enter through the developer portal
+From a clean checkout with Node 22.13+ and read access to the project’s private packages, run the following from the repository root. The `pack:routines` target type-checks, builds, runs [offline bundle checks](../ci-glasses-app/scripts/verify-routines.mjs) and packs the result. The regular `pack:ehpk` script targets the connected build.
 
-We opened the live entry form for CI Companion using 0.5.6 to preview the
-controls. The challenge appears only after selecting a build. The form offered
-Transit, Finance and Routines, with one required description of up to 2,000
-characters. It asked for the everyday task and changes in this release. We
-canceled the preview and verified that the listing returned to **Select build**.
+```sh
+cd ci-glasses-app
+npm ci
+npm test
+npm run pack:routines
+wc -c < routines/ci-companion-routines.ehpk
+shasum -a 256 routines/ci-companion-routines.ehpk
+```
 
-1. In [Store listing](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses/store-listing), open **Publish to hub**, select the tested build, then choose **Add to submission** and **Routines**.
-2. Describe the task and substantive changes. Read the rules and choose **Save selection**. An authorized representative must then choose **Submit for review**.
-3. Verify the review and campaign records separately. Retry a failed registration against the same review. After approval, choose **Publish to Even Hub** and verify public availability before the deadline.
+Compare both values with the record above. If the artifact differs, identify the change before attributing results to the Beta package.
 
-Judges weight user value and usage evidence at 30% each, track fit and usability/reliability at 20% each. Even measures installs, launches, foreground time and retention during the entry window. Developer installs and repeat installs add no new users. Insufficient evidence can be marked N/A.
+### Browser and simulator
+
+The following macOS example keeps the QA tools and screenshots outside the checkout. Run from `ci-glasses-app/` after packaging. The native simulator requires a desktop session and ImageMagick 7 (`magick`). The project’s default simulator dependency is older.
+
+```sh
+qa="$(mktemp -d)"
+npm install --prefix "$qa" --no-save --no-package-lock playwright@1.64.1 @evenrealities/evenhub-simulator@0.9.5
+"$qa/node_modules/.bin/playwright" install chromium
+NODE_PATH="$qa/node_modules" ROUTINES_SCREENSHOTS="$qa/phone" node scripts/check-routines-browser.mjs
+platform="$(node -p 'process.platform + "-" + process.arch')"
+sim="$qa/node_modules/@evenrealities/sim-$platform/bin/evenhub-simulator"
+node scripts/check-routines-simulator.mjs "$qa/glasses" "$sim"
+printf 'QA captures in %s\n' "$qa"
+```
+
+The [browser checks](../ci-glasses-app/scripts/check-routines-browser.mjs) serve bundled resources through Playwright and reject unexpected requests. The [simulator checks](../ci-glasses-app/scripts/check-routines-simulator.mjs) serve the compiled app on loopback, drive the official simulator and stop both processes. The output directory contains black-background PNGs for viewing and transparent originals in `raw/`. Review `01-ready.png`, `02-keys.png`, `04-complete.png` and `06-undo.png` against the live glasses.
+
+## Device verification and submission
+
+1. Confirm an **Active** tester and 0.6.0 in [Beta Testing](https://hub.evenrealities.com/docs/test/beta-testing). Install through the Beta tester section and check the version in the phone footer. Record the phone model, OS, Even App version and G2 firmware.
+2. Keep Bluetooth connected. With internet unavailable, launch from the glasses menu. Complete the list, swipe and undo, edit an item on the phone and reopen the app. Check same-day progress and the next local day’s reset. Keep the phone locked for five minutes, including two minutes idle, and test both temple and ring input. Unlock, use another app, lock again and recheck the session.
+3. Double-tap, cancel the system dialog and continue. Double-tap again and confirm exit. Verify the phone view closes and Conversate launches without restarting G2. Record the observed results separately from [Even’s review checklist](https://hub.evenrealities.com/docs/ship/app-submission).
+4. In [Store listing](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses/store-listing), update the [listing fields and artwork](routines-listing.md). Under **Publish to hub**, select 0.6.0 and choose **Add to submission → Routines**. The single description allows 2,000 characters for the everyday task and substantive changes.
+5. Review the terms, choose **Save selection**, then **Submit for review**. Verify the review and challenge records independently. If registration alone fails, retry against the same review. After approval choose **Publish to Even Hub** and confirm public availability before the cutoff.
+
+Judges give user value and usage evidence 30% each. Track fit and usability/reliability receive 20% each. Even measures activity during the entry window. Developer installs and repeat installs add no new users. Insufficient evidence can be marked N/A.

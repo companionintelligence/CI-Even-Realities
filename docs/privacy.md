@@ -5,7 +5,23 @@ This page describes the **CI Companion** Even Hub glasses app, package
 privacy policy](https://ci.computer/privacy-policy). For help or privacy
 questions, use [CI support](https://ci.computer/support).
 
-## Permissions and data flows
+## Offline checklist · 0.6.0
+
+The [offline checklist](daily-utility-entry.md) runs in the paired phone's
+Even app. It stores the current list, checkmarks, selection and local date
+in the WebView and Even's local plugin storage. The paired glasses display
+the checklist. Edit or remove individual items on the phone. The next local
+day clears the checks and keeps the list. The plugin keeps no history of
+earlier days.
+
+This package requests no plugin permissions. It does not sign in, access
+microphones, send the list to a server or read connected-build credentials.
+Updating between packages does not erase data already stored by another
+version. Even's own platform and device services are separate.
+
+## Connected CES builds · 0.5.x
+
+The rest of this page applies to the connected voice and chat app.
 
 - **G2 and phone microphones:** A G2 touchbar long-press captures from the
   glasses; the microphone button in the phone app captures from the phone.
