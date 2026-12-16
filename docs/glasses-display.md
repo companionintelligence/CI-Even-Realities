@@ -243,19 +243,19 @@ which permanent system items a specific G2 firmware will show.
 
 ### Container initialisation
 
-After the bridge connects, `Main.ts` asks the renderer for a ready page.
+After the bridge connects, `Main.ts` starts `display.init({ ready: true })`
+and subscribes to gestures without waiting for artwork. Display startup
+failure leaves phone input available. A later update can rebuild the text
+page and clear the display warning.
 
-```typescript
-const renderer = new GlassesRenderer(bridge);
-if (!await renderer.init({ ready: true })) throw new Error('G2 display unavailable');
-```
-
-`readyPage(true)` places the image at `(160,73)` and the instruction at
+The full app's ready page places the image at `(160,73)` and the instruction at
 `(240,177)`. Once the page exists, `updateImageRawData` sends the PNG bytes.
 If the WebView reloads while the page still exists, the renderer uses
-`rebuildPageContainer` to replace it. If the host lacks image support or rejects the image container, the renderer
-tries `readyPage(false)` with the instruction at `(240,130)`. If only the
-image transfer fails, the existing instruction and menu stay in place.
+`rebuildPageContainer` to replace it. If the host lacks image support or
+rejects the image container, the renderer tries text alone at `(240,130)`.
+If the image transfer fails or takes longer than 1.5 seconds, the queue
+can move on and the phone preview omits the orbit. The native instruction
+and menu stay in place. An SDK acknowledgment cannot verify optical output.
 
 `pageText()` places the quieter context (brightness 2) at `(24,32)` and the
 answer (default brightness 4) at `(24,72)`. Both startup and rebuild paths

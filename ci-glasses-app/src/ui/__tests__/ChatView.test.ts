@@ -108,10 +108,11 @@ describe('ChatView glasses preview', () => {
     const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
     const send = vi.fn();
     chat.onQuickActionPicked(send);
-    const draft = container.querySelector<HTMLTextAreaElement>('.chat-view__input')!;
+    const draft = container.querySelector<HTMLTextAreaElement>('.chat-view__input');
+    const mic = container.querySelector<HTMLButtonElement>('.chat-view__compose .mic-btn');
+    if (!draft || !mic) throw new Error('inline mic or composer missing');
     draft.value = 'draft';
     draft.dispatchEvent(new Event('input'));
-    const mic = container.querySelector<HTMLButtonElement>('.chat-view__compose .mic-btn')!;
     mic.click();
     expect(mic.getAttribute('aria-label')).toBe('Stop recording');
     mic.click();
