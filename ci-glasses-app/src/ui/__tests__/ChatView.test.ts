@@ -24,6 +24,18 @@ describe('ChatView microphone control', () => {
 });
 
 describe('ChatView glasses preview', () => {
+  it('removes prior-account chat and prompt text when the recipient changes', () => {
+    const container = document.createElement('div');
+    const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
+    chat.addMessage({ role: 'user', content: 'private old account text', timestamp: new Date() });
+    chat.addMessage({ role: 'system', content: 'ACTION REQUEST: old account', timestamp: new Date() });
+    chat.updateGlassesPreview('old account preview', 'ACTION / REVIEW');
+    chat.clearConversation();
+    expect(container.textContent).not.toContain('private old account text');
+    expect(container.textContent).not.toContain('ACTION REQUEST: old account');
+    expect(container.textContent).not.toContain('old account preview');
+    expect(container.querySelector('.glasses-preview__context')?.textContent).toBe('SESSION / RESET');
+  });
   it('keeps the brand and answer in separate native-style slots', () => {
     const container = document.createElement('div');
     const statusBar = { setStatus: vi.fn() } as unknown as StatusBar;

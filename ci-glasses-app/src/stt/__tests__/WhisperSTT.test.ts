@@ -117,6 +117,35 @@ describe('WhisperSTT', () => {
       );
     });
 
+    it('does not send signed-out speech with a saved static key in OIDC mode', async () => {
+      const provider: TokenProvider = { kind: 'oidc', getBearer: vi.fn(async () => undefined) };
+      const stt = new WhisperSTT('https://bridge.example.test', 'saved-static-key',
+        'whisper-1', provider, 'oidc');
+      await expect(stt.transcribe(new ArrayBuffer(4))).rejects.toThrow(/sign-in is required/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('does not retry old speech after the active settings change during a 401', async () => {
+      let current = true;
+      let finishFetch!: (response: Response) => void;
+      const firstFetch = new Promise<Response>((resolve) => { finishFetch = resolve; });
+      const provider: TokenProvider = {
+        kind: 'oidc', getSessionEpoch: () => 1,
+        getBearer: vi.fn(async () => 'owner-token'),
+        onUnauthorized: vi.fn(async () => true),
+      };
+      fetchMock.mockImplementation(async () => firstFetch);
+      const stt = new WhisperSTT('https://old.example.test', 'saved-key', 'whisper-1',
+        provider, 'oidc', () => current);
+      const pending = stt.transcribe(new ArrayBuffer(4));
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+      current = false;
+      finishFetch(new Response(null, { status: 401 }));
+      await expect(pending).rejects.toThrow(/session or backend settings changed/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(provider.onUnauthorized).not.toHaveBeenCalled();
+    });
+
     it('trims whitespace from the transcribed text', async () => {
       fetchMock.mockResolvedValue(jsonResponse({ text: '  hello there  \n' }));
       const stt = new WhisperSTT('http://localhost:8080', 'key');
@@ -158,6 +187,25 @@ describe('WhisperSTT', () => {
   });
 
   describe('updateConfig', () => {
+    it('rechecks HTTPS after speech URL or auth mode changes', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ text: 'ok' }));
+      const provider: TokenProvider = { kind: 'oidc', getBearer: vi.fn(async () => 'owner-token') };
+      const stt = new WhisperSTT('http://ci-hub.local:8787', 'saved-key', 'whisper-1', provider, 'oidc');
+
+      await expect(stt.transcribe(new ArrayBuffer(4))).rejects.toThrow(/HTTPS Backend URL/);
+      expect(provider.getBearer).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      stt.updateConfig('https://bridge.example.test', 'saved-key');
+      expect(await stt.transcribe(new ArrayBuffer(4))).toBe('ok');
+      expect(fetchMock.mock.calls[0]?.[0]).toBe('https://bridge.example.test/v1/audio/transcriptions');
+
+      stt.updateConfig('http://ci-hub.local:8787', 'saved-key', undefined, 'apiKey');
+      await expect(stt.transcribe(new ArrayBuffer(4))).rejects.toThrow(/HTTPS Backend URL/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(provider.getBearer).toHaveBeenCalledOnce();
+    });
+
     it('updates baseUrl and apiKey used on the next transcribe call', async () => {
       fetchMock.mockResolvedValue(jsonResponse({ text: 'ok' }));
       const stt = new WhisperSTT('http://old:8080', 'old-key');

@@ -9,7 +9,7 @@ import type { BackendConfig } from '../config/Settings.ts';
 import type { AgentEvent } from './AgentEvent.ts';
 import { ChatCompletions } from './ChatCompletions.ts';
 import { ResponsesApi, ResponsesApiError } from './ResponsesApi.ts';
-import { authedFetch, type TokenProvider } from '../auth/TokenProvider.ts';
+import { assertPortalTransport, authedFetch, bearerHeaders, type TokenProvider } from '../auth/TokenProvider.ts';
 
 /**
  * Backend kinds that must route through the agent-hub (which speaks Chat
@@ -48,6 +48,10 @@ interface ConnectionResult {
   error?: string;
   /** Present only after the bridge accepted the same bearer used for chat. */
   hub?: AgentHubCapabilities;
+}
+
+function failedConnection(error: string): ConnectionResult {
+  return { reachable: false, supportsCompletions: false, supportsResponses: false, error };
 }
 
 export class ApiAdapter {
@@ -105,37 +109,53 @@ export class ApiAdapter {
   async *sendMessageEvents(
     userText: string,
     signal?: AbortSignal,
-    metadata?: Record<string, unknown>
+    metadata?: Record<string, unknown>,
+    assertTurnCurrent: () => void = () => undefined
   ): AsyncGenerator<AgentEvent> {
-    const forceCompletions = HUB_ROUTED_KINDS.has(this.config.backendKind);
+    assertTurnCurrent();
+    const requestConfig = this.config;
+    const requestProvider = this.tokenProvider;
+    const sessionEpoch = requestProvider?.getSessionEpoch?.();
+    const assertCurrent = () => {
+      signal?.throwIfAborted();
+      assertTurnCurrent();
+      if (this.config !== requestConfig || this.tokenProvider !== requestProvider ||
+          requestProvider?.getSessionEpoch?.() !== sessionEpoch) {
+        throw new Error('Companion session or backend settings changed. Send the request again.');
+      }
+    };
+    const forceCompletions = HUB_ROUTED_KINDS.has(requestConfig.backendKind);
     const useResponses = forceCompletions
       ? false
-      : await this.shouldUseResponsesApi(signal);
+      : await this.shouldUseResponsesApi(requestConfig, signal);
 
     // Throw immediately if the signal was aborted while waiting on the probe.
-    signal?.throwIfAborted();
+    assertCurrent();
 
     if (useResponses) {
       try {
-        yield* this.responsesApi.sendEvents(userText, signal);
+        yield* this.responsesApi.sendEvents(userText, signal, assertCurrent);
+        assertCurrent();
         return;
       } catch (e) {
-        if (!this.isEndpointMissing(e)) throw e;
+        assertCurrent();
+        if (!this.isEndpointMissing(e, requestConfig)) throw e;
         // The OPTIONS probe said the Responses API exists but the real POST
         // says it doesn't. Servers with global CORS handling (agent-hub,
         // Express `cors()`, …) answer a preflight 2xx for ANY path, so the
         // probe cannot be trusted. ResponsesApiError is only thrown before any
         // text is yielded, so retrying this turn on Chat Completions can't
         // duplicate output. Remember it so later turns skip the dead endpoint.
-        this.responsesApiSupported = false;
+        if (this.config === requestConfig) this.responsesApiSupported = false;
       }
     }
 
+    assertCurrent();
     const meta = {
       ...(metadata ?? {}),
-      agent_kind: this.config.backendKind,
+      agent_kind: requestConfig.backendKind,
     };
-    yield* this.chatCompletions.sendEvents(userText, signal, meta);
+    yield* this.chatCompletions.sendEvents(userText, signal, meta, assertCurrent);
   }
 
   /**
@@ -144,9 +164,9 @@ export class ApiAdapter {
    * surface its error — and only for endpoint-missing statuses, so a real
    * server failure (500, …) is never silently masked.
    */
-  private isEndpointMissing(e: unknown): boolean {
+  private isEndpointMissing(e: unknown, config: BackendConfig): boolean {
     return (
-      this.config.apiMode === 'auto' &&
+      config.apiMode === 'auto' &&
       e instanceof ResponsesApiError &&
       ENDPOINT_MISSING_STATUSES.has(e.status)
     );
@@ -165,22 +185,24 @@ export class ApiAdapter {
     signal?: AbortSignal
   ): Promise<boolean> {
     if (!HUB_ROUTED_KINDS.has(this.config.backendKind)) return false;
+    const requestConfig = this.config;
+    const requestProvider = this.tokenProvider;
+    const url = `${this.config.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/approve`;
     const res = await authedFetch(
-      this.tokenProvider,
-      this.config.apiKey,
-      (bearer) =>
-        fetch(
-          `${this.config.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/approve`,
-          {
-            method: 'POST',
-            headers: {
-              ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ prompt_id: promptId, option_id: optionId }),
-            signal,
-          }
-        )
+      requestProvider,
+      requestConfig.apiKey,
+      url,
+      requestConfig.authMode,
+      (bearer) => ({
+        method: 'POST',
+        headers: {
+          ...bearerHeaders(bearer),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ prompt_id: promptId, option_id: optionId }),
+        signal,
+      }),
+      () => this.config === requestConfig && this.tokenProvider === requestProvider
     );
     return res.ok;
   }
@@ -199,18 +221,20 @@ export class ApiAdapter {
   async cancelSession(sessionId: string, signal?: AbortSignal): Promise<void> {
     if (!HUB_ROUTED_KINDS.has(this.config.backendKind)) return;
     try {
+      const requestConfig = this.config;
+      const requestProvider = this.tokenProvider;
+      const url = `${this.config.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/cancel`;
       await authedFetch(
-        this.tokenProvider,
-        this.config.apiKey,
-        (bearer) =>
-          fetch(
-            `${this.config.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/cancel`,
-            {
-              method: 'POST',
-              headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
-              signal,
-            }
-          )
+        requestProvider,
+        requestConfig.apiKey,
+        url,
+        requestConfig.authMode,
+        (bearer) => ({
+          method: 'POST',
+          headers: bearerHeaders(bearer),
+          signal,
+        }),
+        () => this.config === requestConfig && this.tokenProvider === requestProvider
       );
     } catch {
       // Best-effort — see doc comment above.
@@ -222,13 +246,34 @@ export class ApiAdapter {
    * Returns an object describing success/failure and which APIs are supported.
    */
   async testConnection(): Promise<ConnectionResult> {
-    // The agent-hub answers OPTIONS before authentication, so a preflight can
-    // say "reachable" even when every real chat request would be rejected.
-    // Its public health route identifies the service; then the capability
-    // route validates the actual bearer and selected target. Other OpenAI-
-    // compatible servers keep the existing endpoint probes below.
+    // Agent Hub answers OPTIONS before authentication, so a preflight cannot
+    // establish that the owner's route works. Hub-routed modes must complete
+    // an authenticated health + capability check and fail closed on any error.
+    try {
+      assertPortalTransport(`${this.config.baseUrl}/healthz`, this.config.authMode, this.tokenProvider);
+    } catch (e) {
+      return failedConnection(e instanceof Error ? e.message : String(e));
+    }
+    if (this.config.authMode === 'oidc') {
+      try {
+        if (!await this.tokenProvider?.getBearer()) {
+          return failedConnection('Sign in with Companion Intelligence before testing this connection.');
+        }
+      } catch (e) {
+        return failedConnection(`Companion sign-in is unavailable: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    const expectsBridge = HUB_ROUTED_KINDS.has(this.config.backendKind) ||
+      (this.config.authMode === 'oidc' && this.config.oidcClientId === 'ci-even');
+    if (expectsBridge) {
+      return this.testExpectedBridgeConnection();
+    }
+
+    // Generic OpenAI backends may have no /healthz endpoint. Probe it without
+    // credentials (including on HTTP), then preserve the legacy API probes.
     try {
       const health = await fetch(`${this.config.baseUrl}/healthz`, {
+        redirect: 'manual',
         signal: AbortSignal.timeout(5000),
       });
       if (health.ok) {
@@ -238,7 +283,7 @@ export class ApiAdapter {
         }
       }
     } catch {
-      // No agent-hub marker — try the generic OpenAI-compatible probes.
+      // A generic backend can still be usable without a health endpoint.
     }
 
     let supportsCompletions = false;
@@ -279,16 +324,61 @@ export class ApiAdapter {
     };
   }
 
+  private async testExpectedBridgeConnection(): Promise<ConnectionResult> {
+    let health: Response;
+    try {
+      const requestConfig = this.config;
+      const requestProvider = this.tokenProvider;
+      const url = `${this.config.baseUrl}/healthz`;
+      health = await authedFetch(
+        requestProvider,
+        requestConfig.authMode === 'oidc' ? undefined : requestConfig.apiKey,
+        url,
+        requestConfig.authMode,
+        (bearer) => ({
+          headers: bearerHeaders(bearer),
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5000),
+        }),
+        () => this.config === requestConfig && this.tokenProvider === requestProvider
+      );
+    } catch (e) {
+      return failedConnection(`Companion bridge health check failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (health.type === 'opaqueredirect' || (health.status >= 300 && health.status < 400)) {
+      return failedConnection('Companion bridge health check redirected to sign-in.');
+    }
+    if (!health.ok) {
+      return failedConnection(`Companion bridge health check failed (HTTP ${health.status}).`);
+    }
+    try {
+      const data = (await health.json()) as { service?: unknown };
+      if (data.service !== 'ci-glasses-agent-hub') {
+        return failedConnection('The configured backend is not Companion Agent Hub.');
+      }
+    } catch {
+      return failedConnection('Companion bridge health check returned invalid JSON.');
+    }
+    return this.testAgentHubConnection();
+  }
+
   private async testAgentHubConnection(): Promise<ConnectionResult> {
     let res: Response;
     try {
+      const requestConfig = this.config;
+      const requestProvider = this.tokenProvider;
+      const url = `${this.config.baseUrl}/v1/capabilities`;
       res = await authedFetch(
-        this.tokenProvider,
-        this.config.apiKey,
-        (bearer) => fetch(`${this.config.baseUrl}/v1/capabilities`, {
-          headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+        requestProvider,
+        requestConfig.authMode === 'oidc' ? undefined : requestConfig.apiKey,
+        url,
+        requestConfig.authMode,
+        (bearer) => ({
+          headers: bearerHeaders(bearer),
+          redirect: 'manual',
           signal: AbortSignal.timeout(5000),
-        })
+        }),
+        () => this.config === requestConfig && this.tokenProvider === requestProvider
       );
     } catch (e) {
       return {
@@ -316,6 +406,7 @@ export class ApiAdapter {
       if (
         hub.service !== 'ci-glasses-agent-hub' ||
         hub.version !== 1 ||
+        !['portal', 'static', 'local'].includes(hub.auth) ||
         !Array.isArray(hub.kinds) ||
         (hub.defaultRoute !== null && typeof hub.defaultRoute !== 'string') ||
         typeof hub.features?.transcription !== 'boolean' ||
@@ -328,6 +419,10 @@ export class ApiAdapter {
         supportsResponses: false,
         error: 'Companion bridge returned invalid capabilities.',
       };
+    }
+
+    if (this.config.authMode === 'oidc' && hub.auth !== 'portal') {
+      return failedConnection('Companion bridge did not authenticate this Portal sign-in.');
     }
 
     const selectedKind = this.config.backendKind === 'auto'
@@ -356,8 +451,8 @@ export class ApiAdapter {
     };
   }
 
-  private async shouldUseResponsesApi(signal?: AbortSignal): Promise<boolean> {
-    switch (this.config.apiMode) {
+  private async shouldUseResponsesApi(config: BackendConfig, signal?: AbortSignal): Promise<boolean> {
+    switch (config.apiMode) {
       case 'responses':
         return true;
       case 'completions':
@@ -373,23 +468,26 @@ export class ApiAdapter {
         // If the probe rejects (e.g. aborted or network error), clear the cache
         // so the next call can start a fresh probe.
         if (!this.responsesApiProbe) {
-          this.responsesApiProbe = this.probeResponsesApi(signal).then(
+          const probe = this.probeResponsesApi(config, signal).then(
             (result) => {
-              this.responsesApiSupported = result;
+              if (this.config === config && this.responsesApiProbe === probe) {
+                this.responsesApiSupported = result;
+              }
               return result;
             },
             (err: unknown) => {
               // Clear the cached probe so a subsequent caller can retry.
-              this.responsesApiProbe = undefined;
+              if (this.responsesApiProbe === probe) this.responsesApiProbe = undefined;
               throw err;
             }
           );
+          this.responsesApiProbe = probe;
         }
         return this.responsesApiProbe;
     }
   }
 
-  private async probeResponsesApi(signal?: AbortSignal): Promise<boolean> {
+  private async probeResponsesApi(config: BackendConfig, signal?: AbortSignal): Promise<boolean> {
     try {
       // Combine the caller's AbortSignal with an internal timeout so the probe
       // is cancelled immediately when the user aborts (e.g. double-tap to
@@ -399,7 +497,7 @@ export class ApiAdapter {
         signal
           ? AbortSignal.any([signal, timeout])
           : timeout;
-      const res = await fetch(`${this.config.baseUrl}/v1/responses`, {
+      const res = await fetch(`${config.baseUrl}/v1/responses`, {
         method: 'OPTIONS',
         signal: combinedSignal,
       });

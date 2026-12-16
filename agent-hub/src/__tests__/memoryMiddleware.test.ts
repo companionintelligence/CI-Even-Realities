@@ -351,6 +351,7 @@ describe('router memory augmentation', () => {
     openclawToken: '',
     agentCwd: process.cwd(),
     portalOidcEnabled: false,
+    portalOidcOnly: false,
     portalIssuer: 'https://hub.ci.computer',
     portalJwksUri: 'https://hub.ci.computer/api/auth/jwks',
     portalAudience: 'ci-hub,ci-even,ci-server',

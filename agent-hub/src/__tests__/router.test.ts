@@ -21,6 +21,7 @@ const BASE_CFG: HubConfig = {
   openclawToken: '',
   agentCwd: process.cwd(),
   portalOidcEnabled: false,
+  portalOidcOnly: false,
   portalIssuer: 'https://hub.ci.computer',
   portalJwksUri: 'https://hub.ci.computer/api/auth/jwks',
   portalAudience: 'ci-hub,ci-even,ci-server',
@@ -520,12 +521,13 @@ describe('router', () => {
     const { privateKey, publicKey } = await generateKeyPair('EdDSA');
     const verifier = new PortalTokenVerifier({
       enabled: true,
+      strict: true,
       issuer: 'https://hub.ci.computer',
       jwksUri: 'https://unused/jwks',
       audience: 'ci-even',
       subject: 'owner-1',
     }, publicKey);
-    const mint = (sub: string, aud = 'ci-even') => new SignJWT({})
+    const mint = (sub: string, aud = 'ci-even') => new SignJWT({ client_id: 'ci-even' })
       .setProtectedHeader({ alg: 'EdDSA' })
       .setIssuer('https://hub.ci.computer')
       .setAudience(aud)
@@ -635,6 +637,38 @@ describe('router', () => {
       expect((await portal.json()).defaultRoute).toBeNull();
       const local = await fetch(endpoint, { headers: { Authorization: 'Bearer root-secret' } });
       expect((await local.json()).defaultRoute).toBe('codex-cli');
+    });
+
+    const portalOnlyRouter = makeRouter({
+      config: {
+        ...BASE_CFG,
+        authToken: 'root-secret',
+        portalOidcEnabled: true,
+        portalOidcOnly: true,
+        portalAllowedKinds: ['openai'],
+      },
+      registry,
+      defaultKind: 'openai',
+      verifier,
+    });
+    await withServer(portalOnlyRouter, async (port) => {
+      const base = `http://localhost:${port}`;
+      expect((await fetch(`${base}/v1/capabilities`)).status).toBe(401);
+      for (const [path, method] of [
+        ['/v1/capabilities', 'GET'],
+        ['/v1/chat/completions', 'POST'],
+        ['/v1/audio/transcriptions', 'POST'],
+      ] as const) {
+        expect((await fetch(`${base}${path}`, {
+          method,
+          headers: { Authorization: 'Bearer root-secret' },
+        })).status).toBe(401);
+      }
+      const portal = await fetch(`${base}/v1/capabilities`, {
+        headers: { Authorization: `Bearer ${owner}` },
+      });
+      expect(portal.status).toBe(200);
+      expect((await portal.json()).auth).toBe('portal');
     });
   });
 

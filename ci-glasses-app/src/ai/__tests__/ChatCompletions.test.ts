@@ -109,6 +109,61 @@ describe('ChatCompletions', () => {
     vi.unstubAllGlobals();
   });
 
+  it('does not resume an old stream at a new backend after reconnect backoff', async () => {
+    fetchMock.mockResolvedValue(droppedSSEResponse([textChunk('first')]));
+    const oldConfig = { ...STREAMING_CONFIG, baseUrl: 'https://old.example.test' };
+    const cc = new ChatCompletions(oldConfig);
+    const pending = collectEvents(cc.sendEvents('private prompt', undefined, { session_id: 'old-session' }));
+    await vi.waitFor(() => expect(cc.getHistory()).toHaveLength(1));
+    cc.updateConfig({ ...oldConfig, baseUrl: 'https://new.example.test' });
+    await expect(pending).rejects.toThrow(/session or backend settings changed/);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://old.example.test/v1/chat/completions']);
+    expect(cc.getHistory()).toHaveLength(0);
+  });
+
+  it('does not send previous chat history after backend or account changes', async () => {
+    let epoch = 1;
+    const provider = { getBearer: async () => 'owner', getSessionEpoch: () => epoch };
+    fetchMock.mockImplementation(async () => makeJsonResponse('ok'));
+    const oldConfig = { ...BASE_CONFIG, baseUrl: 'https://old.example.test', authMode: 'oidc' as const };
+    const cc = new ChatCompletions(oldConfig, provider);
+    await collect(cc.send('old backend private history'));
+    cc.updateConfig({ ...oldConfig, baseUrl: 'https://new.example.test' });
+    await collect(cc.send('new backend prompt'));
+    epoch = 2;
+    await collect(cc.send('new account prompt'));
+    const newBackendBody = JSON.parse((fetchMock.mock.calls[1]?.[1] as RequestInit).body as string);
+    const newAccountBody = JSON.parse((fetchMock.mock.calls[2]?.[1] as RequestInit).body as string);
+    expect(JSON.stringify(newBackendBody)).not.toContain('old backend private history');
+    expect(JSON.stringify(newAccountBody)).not.toContain('new backend prompt');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'https://old.example.test/v1/chat/completions',
+      'https://new.example.test/v1/chat/completions',
+      'https://new.example.test/v1/chat/completions',
+    ]);
+  });
+
+  it('does not retry an old chat payload after the backend changes during a 401', async () => {
+    let finishFetch!: (response: Response) => void;
+    const firstFetch = new Promise<Response>((resolve) => { finishFetch = resolve; });
+    const provider = {
+      kind: 'oidc' as const,
+      getSessionEpoch: () => 1,
+      getBearer: vi.fn(async () => 'owner-token'),
+      onUnauthorized: vi.fn(async () => true),
+    };
+    fetchMock.mockImplementation(async () => firstFetch);
+    const config = { ...BASE_CONFIG, baseUrl: 'https://old.example.test', authMode: 'oidc' as const };
+    const cc = new ChatCompletions(config, provider);
+    const pending = collect(cc.send('private old-backend request'));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    cc.updateConfig({ ...config, baseUrl: 'https://new.example.test' });
+    finishFetch(new Response(null, { status: 401 }));
+    await expect(pending).rejects.toThrow(/session or backend settings changed/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(provider.onUnauthorized).not.toHaveBeenCalled();
+  });
+
   describe('happy path', () => {
     it('yields the assistant response', async () => {
       fetchMock.mockResolvedValue(makeJsonResponse('Hi there!'));

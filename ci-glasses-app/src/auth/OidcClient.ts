@@ -42,6 +42,18 @@ export interface OidcEndpoints {
   revocation_endpoint?: string;
 }
 
+/** The exact provider and public client that issued a saved session. */
+export interface OidcBinding {
+  issuer: string;
+  clientId: string;
+}
+
+export function sameOidcBinding(value: unknown, expected: OidcBinding): value is OidcBinding {
+  if (!value || typeof value !== 'object') return false;
+  const binding = value as Partial<OidcBinding>;
+  return binding.issuer === expected.issuer && binding.clientId === expected.clientId;
+}
+
 export interface TokenSet {
   accessToken: string;
   tokenType: string;
@@ -50,6 +62,7 @@ export interface TokenSet {
   refreshToken?: string;
   idToken?: string;
   scope?: string;
+  binding: OidcBinding;
 }
 
 /** Transient record persisted across the authorize redirect. */
@@ -58,12 +71,27 @@ interface PendingAuth {
   codeVerifier: string;
   redirectUri: string;
   createdAt: number;
+  binding: OidcBinding;
 }
 
 const PENDING_KEY = 'ci-oidc-pending';
+const MAX_PENDING_AGE_MS = 10 * 60 * 1000;
+
+function requireHttpsEndpoint(url: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('Companion sign-in requires a valid HTTPS OIDC endpoint.');
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    throw new Error('Companion sign-in requires an HTTPS OIDC endpoint.');
+  }
+}
 
 export class OidcClient {
   private endpoints?: OidcEndpoints;
+  private endpointBinding?: OidcBinding;
 
   constructor(
     private config: OidcConfig,
@@ -74,12 +102,31 @@ export class OidcClient {
   updateConfig(config: OidcConfig): void {
     this.config = config;
     this.endpoints = undefined; // re-discover against the new issuer
+    this.endpointBinding = undefined;
+  }
+
+  getBinding(): OidcBinding {
+    const issuer = new URL(this.config.issuer);
+    requireHttpsEndpoint(issuer.toString());
+    if (issuer.search || issuer.hash || !this.config.clientId) {
+      throw new Error('Companion sign-in requires a valid issuer and client ID.');
+    }
+    return {
+      issuer: `${issuer.origin}${issuer.pathname.replace(/\/+$/, '')}`,
+      clientId: this.config.clientId,
+    };
+  }
+
+  private assertCurrentBinding(binding: OidcBinding): void {
+    if (!sameOidcBinding(this.getBinding(), binding)) {
+      throw new Error('Companion sign-in settings changed. Sign in again.');
+    }
   }
 
   /** Default redirect URI = the app's own URL without query/hash. */
-  private defaultRedirectUri(): string {
-    if (typeof location === 'undefined') return this.config.redirectUri ?? '';
-    return this.config.redirectUri ?? `${location.origin}${location.pathname}`;
+  private defaultRedirectUri(config: OidcConfig): string {
+    if (typeof location === 'undefined') return config.redirectUri ?? '';
+    return config.redirectUri ?? `${location.origin}${location.pathname}`;
   }
 
   /**
@@ -87,31 +134,55 @@ export class OidcClient {
    * result. Falls back to Better-Auth's conventional route layout when the
    * document can't be fetched (e.g. offline dev against a bare mount).
    */
-  async discover(): Promise<OidcEndpoints> {
-    if (this.endpoints) return this.endpoints;
-    const base = this.config.issuer.replace(/\/+$/, '');
+  async discover(binding = this.getBinding()): Promise<OidcEndpoints> {
+    this.assertCurrentBinding(binding);
+    if (this.endpoints && sameOidcBinding(this.endpointBinding, binding)) return this.endpoints;
+    const base = binding.issuer;
+    requireHttpsEndpoint(base);
     const url = `${base}/.well-known/openid-configuration`;
+    let doc: Partial<OidcEndpoints> | undefined;
     try {
       const res = await this.fetchImpl(url, {
         headers: { Accept: 'application/json' },
+        redirect: 'error',
       });
       if (res.ok) {
-        const doc = (await res.json()) as Partial<OidcEndpoints>;
-        if (doc.authorization_endpoint && doc.token_endpoint) {
-          this.endpoints = {
-            issuer: doc.issuer ?? base,
-            authorization_endpoint: doc.authorization_endpoint,
-            token_endpoint: doc.token_endpoint,
-            userinfo_endpoint: doc.userinfo_endpoint,
-            jwks_uri: doc.jwks_uri,
-            end_session_endpoint: doc.end_session_endpoint,
-            revocation_endpoint: doc.revocation_endpoint,
-          };
-          return this.endpoints;
-        }
+        doc = (await res.json()) as Partial<OidcEndpoints>;
       }
     } catch {
       // fall through to conventional layout
+    }
+    this.assertCurrentBinding(binding);
+    if (doc?.authorization_endpoint && doc.token_endpoint) {
+      const configured = new URL(binding.issuer);
+      const documentedIssuer = doc.issuer ? new URL(doc.issuer) : null;
+      const issuerName = documentedIssuer
+        ? `${documentedIssuer.origin}${documentedIssuer.pathname.replace(/\/+$/, '')}`
+        : '';
+      const portalBareOrigin = configured.pathname === '/api/auth' && issuerName === configured.origin;
+      if (documentedIssuer?.search || documentedIssuer?.hash ||
+          (issuerName !== binding.issuer && !portalBareOrigin)) {
+        throw new Error('OIDC discovery issuer does not match the configured issuer.');
+      }
+      const endpoints: OidcEndpoints = {
+        issuer: doc.issuer ?? base,
+        authorization_endpoint: doc.authorization_endpoint,
+        token_endpoint: doc.token_endpoint,
+        userinfo_endpoint: doc.userinfo_endpoint,
+        jwks_uri: doc.jwks_uri,
+        end_session_endpoint: doc.end_session_endpoint,
+        revocation_endpoint: doc.revocation_endpoint,
+      };
+      for (const endpoint of Object.values(endpoints)) {
+        if (!endpoint) continue;
+        requireHttpsEndpoint(endpoint);
+        if (new URL(endpoint).origin !== configured.origin) {
+          throw new Error('OIDC discovery endpoint does not match the configured issuer origin.');
+        }
+      }
+      this.endpoints = endpoints;
+      this.endpointBinding = binding;
+      return endpoints;
     }
     this.endpoints = {
       issuer: base,
@@ -120,6 +191,7 @@ export class OidcClient {
       userinfo_endpoint: `${base}/oauth2/userinfo`,
       jwks_uri: `${base}/jwks`,
     };
+    this.endpointBinding = binding;
     return this.endpoints;
   }
 
@@ -128,24 +200,30 @@ export class OidcClient {
    * Callers navigate the WebView to it (see {@link redirectToLogin}).
    */
   async createAuthorizeUrl(): Promise<string> {
-    const endpoints = await this.discover();
+    const config = { ...this.config };
+    const binding = this.getBinding();
+    const endpoints = await this.discover(binding);
+    requireHttpsEndpoint(endpoints.authorization_endpoint);
     const { verifier, challenge } = await createPkcePair();
     const state = randomUrlToken(16);
-    const redirectUri = this.defaultRedirectUri();
+    const redirectUri = this.defaultRedirectUri(config);
+    this.assertCurrentBinding(binding);
 
     const pending: PendingAuth = {
       state,
       codeVerifier: verifier,
       redirectUri,
       createdAt: Date.now(),
+      binding,
     };
     await this.storage.set(PENDING_KEY, JSON.stringify(pending));
+    this.assertCurrentBinding(binding);
 
     const url = new URL(endpoints.authorization_endpoint);
     url.searchParams.set('response_type', 'code');
-    url.searchParams.set('client_id', this.config.clientId);
+    url.searchParams.set('client_id', binding.clientId);
     url.searchParams.set('redirect_uri', redirectUri);
-    url.searchParams.set('scope', this.config.scope);
+    url.searchParams.set('scope', config.scope);
     url.searchParams.set('state', state);
     url.searchParams.set('code_challenge', challenge);
     url.searchParams.set('code_challenge_method', 'S256');
@@ -197,7 +275,16 @@ export class OidcClient {
     const pending = JSON.parse(raw) as PendingAuth;
     if (pending.state !== state) throw new Error('State mismatch — aborting for safety');
 
-    const tokens = await this.exchangeCode(code, pending.codeVerifier, pending.redirectUri);
+    const binding = this.getBinding();
+    if (!sameOidcBinding(pending.binding, binding) ||
+        !Number.isFinite(pending.createdAt) ||
+        Date.now() - pending.createdAt > MAX_PENDING_AGE_MS ||
+        pending.createdAt > Date.now()) {
+      await this.storage.remove(PENDING_KEY);
+      throw new Error('Sign-in settings changed or the login expired. Start sign-in again.');
+    }
+
+    const tokens = await this.exchangeCode(code, pending.codeVerifier, pending.redirectUri, binding);
     await this.storage.remove(PENDING_KEY);
     return tokens;
   }
@@ -205,28 +292,29 @@ export class OidcClient {
   private async exchangeCode(
     code: string,
     codeVerifier: string,
-    redirectUri: string
+    redirectUri: string,
+    binding: OidcBinding
   ): Promise<TokenSet> {
-    const endpoints = await this.discover();
+    const endpoints = await this.discover(binding);
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
       code,
       redirect_uri: redirectUri,
-      client_id: this.config.clientId,
+      client_id: binding.clientId,
       code_verifier: codeVerifier,
     });
-    return this.tokenRequest(endpoints.token_endpoint, body);
+    return this.tokenRequest(endpoints.token_endpoint, body, binding);
   }
 
   /** Exchange a refresh token for a fresh token set. */
-  async refresh(refreshToken: string): Promise<TokenSet> {
-    const endpoints = await this.discover();
+  async refresh(refreshToken: string, binding: OidcBinding): Promise<TokenSet> {
+    const endpoints = await this.discover(binding);
     const body = new URLSearchParams({
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
-      client_id: this.config.clientId,
+      client_id: binding.clientId,
     });
-    const next = await this.tokenRequest(endpoints.token_endpoint, body);
+    const next = await this.tokenRequest(endpoints.token_endpoint, body, binding);
     // Providers may omit a rotated refresh token; keep the old one if so.
     if (!next.refreshToken) next.refreshToken = refreshToken;
     return next;
@@ -234,8 +322,11 @@ export class OidcClient {
 
   private async tokenRequest(
     endpoint: string,
-    body: URLSearchParams
+    body: URLSearchParams,
+    binding: OidcBinding
   ): Promise<TokenSet> {
+    this.assertCurrentBinding(binding);
+    requireHttpsEndpoint(endpoint);
     const res = await this.fetchImpl(endpoint, {
       method: 'POST',
       headers: {
@@ -243,6 +334,7 @@ export class OidcClient {
         Accept: 'application/json',
       },
       body: body.toString(),
+      redirect: 'error',
     });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
@@ -257,6 +349,7 @@ export class OidcClient {
       scope?: string;
     };
     if (!json.access_token) throw new Error('Token response missing access_token');
+    this.assertCurrentBinding(binding);
     const expiresInMs = (json.expires_in ?? 3600) * 1000;
     return {
       accessToken: json.access_token,
@@ -265,16 +358,20 @@ export class OidcClient {
       refreshToken: json.refresh_token,
       idToken: json.id_token,
       scope: json.scope,
+      binding,
     };
   }
 
   /** Fetch OIDC userinfo with the given access token. */
-  async fetchUserInfo(accessToken: string): Promise<Record<string, unknown> | null> {
-    const endpoints = await this.discover();
-    if (!endpoints.userinfo_endpoint) return null;
+  async fetchUserInfo(accessToken: string, binding: OidcBinding): Promise<Record<string, unknown> | null> {
     try {
+      const endpoints = await this.discover(binding);
+      if (!endpoints.userinfo_endpoint) return null;
+      this.assertCurrentBinding(binding);
+      requireHttpsEndpoint(endpoints.userinfo_endpoint);
       const res = await this.fetchImpl(endpoints.userinfo_endpoint, {
         headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+        redirect: 'error',
       });
       if (!res.ok) return null;
       return (await res.json()) as Record<string, unknown>;
@@ -284,14 +381,17 @@ export class OidcClient {
   }
 
   /** Best-effort token revocation; ignores provider errors. */
-  async revoke(token: string): Promise<void> {
-    const endpoints = await this.discover();
-    if (!endpoints.revocation_endpoint) return;
+  async revoke(token: string, binding: OidcBinding): Promise<void> {
     try {
+      const endpoints = await this.discover(binding);
+      if (!endpoints.revocation_endpoint) return;
+      this.assertCurrentBinding(binding);
+      requireHttpsEndpoint(endpoints.revocation_endpoint);
       await this.fetchImpl(endpoints.revocation_endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ token, client_id: this.config.clientId }).toString(),
+        body: new URLSearchParams({ token, client_id: binding.clientId }).toString(),
+        redirect: 'error',
       });
     } catch {
       // ignore

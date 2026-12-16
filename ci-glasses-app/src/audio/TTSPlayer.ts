@@ -47,8 +47,8 @@ export class TTSPlayer {
   }
 
   stop(): void {
-    if (this.synth?.speaking) {
-      this.synth.cancel();
-    }
+    // Web Speech can have queued utterances while `speaking` is false.
+    // cancel() clears both the active utterance and the pending queue.
+    this.synth?.cancel();
   }
 }

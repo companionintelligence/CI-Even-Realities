@@ -16,25 +16,15 @@ export interface StoragePort {
 /** Backing store that speaks `window.localStorage` (browser / simulator). */
 export const localStoragePort: StoragePort = {
   async get(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
+    // A failed read is not an absent logout marker. The auth store must
+    // fail closed instead of restoring a token from bridge storage.
+    return localStorage.getItem(key);
   },
   async set(key, value) {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      // ignore (private mode / quota)
-    }
+    localStorage.setItem(key, value);
   },
   async remove(key) {
-    try {
-      localStorage.removeItem(key);
-    } catch {
-      // ignore
-    }
+    localStorage.removeItem(key);
   },
 };
 
@@ -55,25 +45,17 @@ export interface BridgeStorage {
 export function bridgeStoragePort(bridge: BridgeStorage): StoragePort {
   return {
     async get(key) {
-      try {
-        const v = await bridge.getLocalStorage(key);
-        return v ? v : null;
-      } catch {
-        return null;
-      }
+      const v = await bridge.getLocalStorage(key);
+      return v ? v : null;
     },
     async set(key, value) {
-      try {
-        await bridge.setLocalStorage(key, value);
-      } catch {
-        // ignore
+      if (!await bridge.setLocalStorage(key, value)) {
+        throw new Error('Even bridge did not save Companion session storage.');
       }
     },
     async remove(key) {
-      try {
-        await bridge.setLocalStorage(key, '');
-      } catch {
-        // ignore
+      if (!await bridge.setLocalStorage(key, '')) {
+        throw new Error('Even bridge did not clear Companion session storage.');
       }
     },
   };

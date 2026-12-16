@@ -16,8 +16,8 @@ export interface HubConfig {
    * Interface to bind on. When the user hasn't set HUB_BIND explicitly we
    * default to `127.0.0.1` for safety: an empty `HUB_TOKEN` would otherwise
    * leave the hub exposed to any client on the LAN. Set `HUB_BIND=0.0.0.0`
-   * (or a specific interface) once you've configured `HUB_TOKEN` to use the
-   * hub over the network / Tailscale.
+   * (or a specific interface) only after configuring authentication and a
+   * protected ingress. Portal-only deployments ignore `HUB_TOKEN`.
    */
   bind: string;
   /** Bearer token required on requests. Skipped when empty. */
@@ -56,6 +56,8 @@ export interface HubConfig {
   // ── CI-Portal OIDC resource-server ────────────────────────────────────────
   /** When true, accept CI-Portal-issued JWTs (verified via JWKS) as auth. */
   portalOidcEnabled: boolean;
+  /** Reject the static HUB_TOKEN and anonymous development auth, even if configured. */
+  portalOidcOnly: boolean;
   /** Expected `iss` claim, e.g. `https://hub.ci.computer`. */
   portalIssuer: string;
   /** JWKS endpoint used to verify token signatures (EdDSA). */
@@ -121,10 +123,21 @@ function parseKind(raw: string | undefined): BackendKind {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
   const authToken = env['HUB_TOKEN'] ?? '';
-  // Safe default: bind loopback when no token is set. Caller can opt in to
-  // LAN/Tailscale exposure with HUB_BIND once a token is configured.
+  const portalOidcOnlyValue = env['PORTAL_OIDC_ONLY']?.trim().toLowerCase();
+  if (portalOidcOnlyValue && !['true', 'false', '1', '0'].includes(portalOidcOnlyValue)) {
+    throw new Error('PORTAL_OIDC_ONLY must be true or false.');
+  }
+  const portalOidcOnly = portalOidcOnlyValue === 'true' || portalOidcOnlyValue === '1';
+  const portalOidcEnabled = (env['PORTAL_OIDC_ENABLED'] ?? '').toLowerCase() === 'true';
+  const portalOwnerSub = env['PORTAL_OIDC_SUBJECT']?.trim() ?? '';
+  const portalAudience = env['PORTAL_OIDC_AUDIENCE'] ?? 'ci-even';
+  if (portalOidcOnly && (!portalOidcEnabled || !portalOwnerSub || portalAudience !== 'ci-even')) {
+    throw new Error('PORTAL_OIDC_ONLY requires enabled Portal OIDC, an owner subject, and the ci-even audience.');
+  }
+  // Safe default: bind loopback without a usable static token. Portal-only
+  // deployments must opt in to a network bind explicitly.
   const explicitBind = env['HUB_BIND'];
-  const bind = explicitBind ?? (authToken ? '0.0.0.0' : '127.0.0.1');
+  const bind = explicitBind ?? (authToken && !portalOidcOnly ? '0.0.0.0' : '127.0.0.1');
 
   // Canonical CI-Hub inference env vars (see CI-Hub inference-env-resolver):
   // `CI_LLM_BASE_URL` is `${ollama}/v1`; the passthrough adapter appends
@@ -159,12 +172,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
     agentInactivityTimeoutMs: Number(env['AGENT_INACTIVITY_TIMEOUT_MS'] ?? 45_000),
     agentWallClockMaxMs: Number(env['AGENT_WALL_CLOCK_MAX_MS'] ?? 300_000),
     agentHeartbeatIntervalMs: Number(env['AGENT_HEARTBEAT_INTERVAL_MS'] ?? 5_000),
-    portalOidcEnabled: (env['PORTAL_OIDC_ENABLED'] ?? '').toLowerCase() === 'true',
+    portalOidcEnabled,
+    portalOidcOnly,
     portalIssuer,
     portalJwksUri,
-    portalAudience:
-      env['PORTAL_OIDC_AUDIENCE'] ?? 'ci-even',
-    portalOwnerSub: env['PORTAL_OIDC_SUBJECT']?.trim() ?? '',
+    portalAudience,
+    portalOwnerSub,
     portalAllowedKinds: env['PORTAL_OIDC_ALLOWED_KINDS']
       ? [...new Set(env['PORTAL_OIDC_ALLOWED_KINDS'].split(',').map((kind) => kind.trim())
           .filter((kind): kind is BackendKind => KINDS.has(kind as BackendKind) && kind !== 'auto'))]

@@ -101,6 +101,8 @@ export class GlassesRenderer {
   private initialized = false;
   private viewContext = INITIAL_CONTEXT;
   private appliedContext = INITIAL_CONTEXT;
+  private sendQueue: Promise<void> = Promise.resolve();
+  private sessionGeneration = 0;
 
   constructor(private bridge: EvenAppBridge) {}
 
@@ -109,17 +111,18 @@ export class GlassesRenderer {
    */
   async init(): Promise<boolean> {
     if (this.initialized) return true;
+    const startupContext = this.viewContext;
 
     const container = new CreateStartUpPageContainer({
       containerTotalNum: 3,
-      textObject: pageText('', this.viewContext),
+      textObject: pageText('', startupContext),
       menuObject: createCompanionMenu(),
     });
 
     const result = await this.bridge.createStartUpPageContainer(container);
     this.initialized =
       result === StartUpPageCreateResult.success;
-    if (this.initialized) this.appliedContext = this.viewContext;
+    if (this.initialized) this.appliedContext = startupContext;
     return this.initialized;
   }
 
@@ -131,6 +134,17 @@ export class GlassesRenderer {
     await this.sendText(message);
   }
 
+  /** Forget paginated owner content before enqueueing the session reset card. */
+  async resetSession(): Promise<void> {
+    // Invalidate writes already waiting on BLE, retry backoff, or the queue
+    // before queuing the public reset card.
+    this.sessionGeneration++;
+    this.pages = [];
+    this.currentPage = 0;
+    this.viewContext = 'SESSION / RESET';
+    await this.sendText('Session changed');
+  }
+
   /**
    * Display streamed text on the glasses in real-time as chunks arrive.
    * Updates the display at most every STREAMING_THROTTLE_MS milliseconds to
@@ -139,11 +153,13 @@ export class GlassesRenderer {
    * sent after the stream ends to ensure the display shows complete content.
    */
   async displayStreaming(textStream: AsyncGenerator<string>): Promise<void> {
+    const generation = this.sessionGeneration;
     this.viewContext = 'ANSWER';
     let accumulated = '';
     let lastSendTime = 0;
 
     for await (const chunk of textStream) {
+      if (generation !== this.sessionGeneration) return;
       accumulated += chunk;
 
       const now = Date.now();
@@ -153,11 +169,13 @@ export class GlassesRenderer {
         // Show the last page while streaming (auto-scroll to end)
         const lastPage = allPages[allPages.length - 1] ?? [];
         await this.sendText(lastPage.join('\n'));
+        if (generation !== this.sessionGeneration) return;
         lastSendTime = now;
       }
     }
 
     // After streaming completes, build full paginated view and show first page
+    if (generation !== this.sessionGeneration) return;
     const lines = wordWrap(stripMarkdown(accumulated), CHARS_PER_LINE);
     this.pages = paginate(lines, LINES_PER_SCREEN);
     this.currentPage = 0;
@@ -250,19 +268,36 @@ export class GlassesRenderer {
    * packet shouldn't blank the HUD for the rest of the turn.
    */
   private async sendText(text: string): Promise<void> {
+    const context = this.viewContext;
+    const generation = this.sessionGeneration;
+    const pending = this.sendQueue.catch(() => undefined)
+      .then(() => this.sendTextNow(text, context, generation));
+    this.sendQueue = pending.catch(() => undefined);
+    return pending;
+  }
+
+  /** Serialize BLE writes so an older answer cannot overwrite a session reset. */
+  private async sendTextNow(text: string, context: string, generation: number): Promise<void> {
+    if (generation !== this.sessionGeneration) return;
     if (!this.initialized) {
       await this.init();
+      if (generation !== this.sessionGeneration) return;
     }
 
     let lastError: unknown;
     for (let attempt = 0; attempt < SEND_MAX_ATTEMPTS; attempt++) {
+      if (generation !== this.sessionGeneration) return;
       if (attempt > 0) await sleep(SEND_RETRY_BACKOFF_MS);
+      if (generation !== this.sessionGeneration) return;
       try {
-        if (await this.trySend(text)) return;
+        const sent = await this.trySend(text, context, generation);
+        if (generation !== this.sessionGeneration) return;
+        if (sent) return;
         lastError = new Error(
           'GlassesRenderer: both textContainerUpgrade and rebuildPageContainer failed'
         );
       } catch (e) {
+        if (generation !== this.sessionGeneration) return;
         lastError = e;
       }
     }
@@ -272,19 +307,23 @@ export class GlassesRenderer {
   }
 
   /** One attempt: lightweight update, falling back to a full rebuild. */
-  private async trySend(text: string): Promise<boolean> {
-    if (this.appliedContext !== this.viewContext) {
+  private async trySend(text: string, context: string, generation: number): Promise<boolean> {
+    if (generation !== this.sessionGeneration) return false;
+    if (this.appliedContext !== context) {
+      if (generation !== this.sessionGeneration) return false;
       const contextOk = await this.bridge.textContainerUpgrade(
         new TextContainerUpgrade({
           containerID: CONTEXT_CONTAINER_ID,
           containerName: 'context',
-          content: this.viewContext,
+          content: context,
         })
       );
-      if (!contextOk) return this.rebuild(text);
-      this.appliedContext = this.viewContext;
+      if (generation !== this.sessionGeneration) return false;
+      if (!contextOk) return this.rebuild(text, context, generation);
+      this.appliedContext = context;
     }
 
+    if (generation !== this.sessionGeneration) return false;
     const ok = await this.bridge.textContainerUpgrade(
       new TextContainerUpgrade({
         containerID: TEXT_CONTAINER_ID,
@@ -292,22 +331,26 @@ export class GlassesRenderer {
         content: text,
       })
     );
+    if (generation !== this.sessionGeneration) return false;
     if (ok) return true;
 
-    return this.rebuild(text);
+    return this.rebuild(text, context, generation);
   }
 
-  private async rebuild(text: string): Promise<boolean> {
+  private async rebuild(text: string, context: string, generation: number): Promise<boolean> {
+    if (generation !== this.sessionGeneration) return false;
     const container = new RebuildPageContainer({
       containerTotalNum: 3,
-      textObject: pageText(text, this.viewContext),
+      textObject: pageText(text, context),
       // Omitting menuObject from a rebuild clears every custom action item.
       menuObject: createCompanionMenu(),
     });
+    if (generation !== this.sessionGeneration) return false;
     const ok = await this.bridge.rebuildPageContainer(container);
+    if (generation !== this.sessionGeneration) return false;
     if (ok) {
       this.initialized = true;
-      this.appliedContext = this.viewContext;
+      this.appliedContext = context;
     }
     return ok;
   }

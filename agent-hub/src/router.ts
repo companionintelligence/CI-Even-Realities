@@ -300,6 +300,7 @@ export function makeRouter(deps: RouterDeps) {
  * Authorize a request. The hub is fully open only when neither a static token
  * nor Portal OIDC is configured (loopback dev). Otherwise it accepts the static
  * `HUB_TOKEN` bearer, or — when OIDC is enabled — a valid CI-Portal JWT.
+ * Portal-only mode suppresses both local-dev and static-token access.
  */
 async function authorized(
   req: IncomingMessage,
@@ -310,8 +311,8 @@ async function authorized(
     typeof req.headers['authorization'] === 'string'
       ? req.headers['authorization']
       : '';
-  if (!cfg.authToken && !verifier.enabled) return { principal: 'dev', allowedKinds: null };
-  if (cfg.authToken && header === `Bearer ${cfg.authToken}`) {
+  if (!cfg.portalOidcOnly && !cfg.authToken && !verifier.enabled) return { principal: 'dev', allowedKinds: null };
+  if (!cfg.portalOidcOnly && cfg.authToken && header === `Bearer ${cfg.authToken}`) {
     return { principal: 'static', allowedKinds: null };
   }
   if (verifier.enabled && header.startsWith('Bearer ')) {
