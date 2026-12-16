@@ -158,9 +158,11 @@ The hub never invents an option id — it forwards exactly what the prompt decla
 
 ## Security
 
-- Hub binds on `0.0.0.0` by default but you should **set `HUB_TOKEN`** in any non-localhost deployment.
+- Hub binds to `127.0.0.1` by default when `HUB_TOKEN` is empty. A reverse proxy can still make that listener reachable to other devices. Enable owner-scoped Portal OIDC or a static token before connecting any proxy.
 - Pair with Tailscale (or equivalent) for off-LAN access. Never expose to the public internet without TLS.
 - The `claude-cli` adapter runs with the hub process's permissions. The Codex exec adapter explicitly uses a read-only sandbox. Run the hub as an unprivileged user.
+
+For an Even Hub package, verify the exact HTTPS origin, anonymous denial, and owner route using the [G2 network gate](../docs/g2-network-origin.md) before adding it to `app.json`.
 
 ### CI-Portal OIDC (optional)
 
