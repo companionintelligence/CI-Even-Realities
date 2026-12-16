@@ -220,6 +220,26 @@ in this repository cannot. A physical G2 must still verify the menu overlay,
 item selection, microphone handoff, pagination, and approval/denial gestures
 before including this slice in a beta.
 
+### Simulator 0.9.5 check (2026-12-16)
+
+An isolated simulator 0.9.5 install loaded this branch at `cd06fe2` from a
+local Vite server. Its automation API opened the contextual menu and selected
+each item with `context_menu`, zero to four `down` actions, then `click`.
+The WebView event log reported `menuItemClickEvent.itemID` 101, 102, 103,
+104, and 105 in order; the HUD showed the corresponding Today, Ask, Remember,
+Go, and Agents status cards. Menu open and close sent foreground events 4 and
+5, not microphone events. This is simulated input and display evidence; it
+does not verify Bluetooth, a signed-in route, live Memory, or physical gestures.
+
+![Five Companion items in simulator 0.9.5](ui/g2-context-menu-simulator-095.png)
+
+![Today status after selecting menu item 101 in simulator 0.9.5](ui/g2-today-menu-selection-simulator-095.png)
+
+The simulator screenshot endpoint returns a transparent RGBA framebuffer. The
+previews above composite that framebuffer over black for legibility; their text
+and layout are otherwise unchanged. This simulator view does not establish
+which permanent system items a specific G2 firmware will show.
+
 ---
 
 ## SDK display APIs
