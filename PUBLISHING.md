@@ -2,6 +2,16 @@
 
 End-to-end guide for packaging `ci-glasses-app`, testing a beta on G2, and submitting it to Even Hub. The companion `agent-hub` is a separate Node service users run on their LAN.
 
+**0.5.4 release gate:** `ci-glasses-app/app.json` currently declares
+`permissions.network.whitelist: ["*"]`. [Even Hub's networking guide](https://hub.evenrealities.com/docs/build/networking#declaring-the-whitelist)
+requires full origins and says wildcards are unsupported. The packer accepting
+the manifest does not establish that a packaged app can reach CI-Portal or an
+agent backend. Keep the package as a draft artifact; resolve the destination
+policy and test the packaged beta on a phone and G2 before portal upload or
+review. Arbitrary user-entered backend origins require a supported relay or a
+package built for those exact origins.
+Track the remediation in [CI-Engineering #564](https://github.com/companionintelligence/CI-Engineering/issues/564).
+
 ---
 
 ## Release runbook (macOS)
@@ -107,7 +117,9 @@ run works from any branch. If the draft already holds a different `.ehpk`, the
 run stops. Add `-f replace_asset=true` to replace it; the run summary and the
 draft notes keep the old digest and target.
 
-**Do not attach again while a version is in Even Hub review.** The draft must
+**Do not attach again while a version is in Even Hub review.** Confirm the
+publisher portal has no uploaded/in-review build of this version before using
+`replace_asset=true`; a GitHub draft alone does not answer that. The draft must
 keep the file you submitted and the commit it was built from.
 
 Download `ci-companion.ehpk` from the draft release (or, after a dry run,
@@ -206,8 +218,8 @@ git push --tags
 - [ ] `npm run typecheck` clean
 - [ ] `npm run build` produces `dist/` with `index.html`, JS, CSS
 - [ ] `app.json` version bumped (semver) — currently `0.5.4`
-- [ ] Backend URL field in Settings defaults to a sensible value (today: `http://localhost:8080`)
-- [ ] `permissions.network.whitelist` is `["*"]` so users can point at their own hub / Ollama / OpenAI URLs **and reach CI-Portal for OIDC sign-in**
+- [ ] Backend URL field in Settings defaults to a phone-reachable origin (today: `http://localhost:8080` points at the phone, not a host on its LAN)
+- [ ] Replace unsupported `permissions.network.whitelist: ["*"]` with full HTTPS origins for CI-Portal and every packaged backend destination, or route user-selected backends through a fixed, allowlisted relay; verify egress and CORS on a packaged phone build
 - [ ] "Sign in with Companion Intelligence" (CI-Portal OIDC) reaches the configured issuer; signed-out API-key mode still works
 - [ ] CI-Hub quick-connect fills a valid Ollama/Hermes/OpenClaw backend from a Hub base URL
 - [ ] Manually smoke-tested in the Even Hub simulator against at least one live backend (recommend Ollama)
@@ -255,7 +267,7 @@ The portal validates `app.json` against a fixed schema. The current file is:
 | `entrypoint` | Must exist inside the packed `dist/` folder. |
 | `permissions[].name` | One of: `g2-microphone`, `phone-microphone`, `album`, `location`, `network`, `camera`. |
 | `permissions[].desc` | ≤ 300 chars; user-visible justification. |
-| `permissions[].whitelist` | Network only. URL prefixes; `["*"]` allows any origin (user-configurable backend). |
+| `permissions[].whitelist` | Network only. Full origins such as `https://api.example.com`; bare hosts and wildcards, including the current `["*"]`, are unsupported. The packaged WebView also enforces CORS. |
 | `supported_languages` | ISO codes. We only ship English right now. |
 
 The phone button uses the declared `phone-microphone` permission through the Even Hub SDK; the G2 touchbar uses `g2-microphone`. Re-pack after changing either permission.
