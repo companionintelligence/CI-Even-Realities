@@ -28,7 +28,7 @@ describe('input capture', () => {
 
     await renderer.init();
     const initial = createStartUpPageContainer.mock.calls[0][0];
-    expect(initial.containerTotalNum).toBe(2);
+    expect(initial.containerTotalNum).toBe(3);
     expect(initial.textObject?.filter((part) => part.isEventCapture === 1)).toHaveLength(1);
     expect(initial.textObject?.find((part) => part.containerName === 'main')).toMatchObject({
       isEventCapture: 1,
@@ -39,25 +39,32 @@ describe('input capture', () => {
       content: 'C O M P A N I O N',
       isEventCapture: 0,
     });
+    expect(initial.textObject?.find((part) => part.containerName === 'context')).toMatchObject({
+      content: 'READY / ASK',
+      isEventCapture: 0,
+    });
 
     textContainerUpgrade.mockResolvedValue(false);
     await renderer.displayText('hello');
     const rebuilt = rebuildPageContainer.mock.calls[0][0];
-    expect(rebuilt.containerTotalNum).toBe(2);
+    expect(rebuilt.containerTotalNum).toBe(3);
     expect(rebuilt.textObject?.filter((part) => part.isEventCapture === 1)).toHaveLength(1);
     expect(rebuilt.textObject?.find((part) => part.containerName === 'main')?.content).toBe('hello');
   });
 
-  it('updates only the answer slot after startup', async () => {
+  it('updates context once per state change, then streams only the answer slot', async () => {
     const { bridge, textContainerUpgrade, rebuildPageContainer } = makeFakeBridge();
     const renderer = new GlassesRenderer(bridge);
     await renderer.init();
     await renderer.displayText('A concise answer.');
+    await renderer.displayText('A concise answer. More detail.');
 
+    expect(textContainerUpgrade.mock.calls.map(([upgrade]) => upgrade.containerName))
+      .toEqual(['context', 'main', 'main']);
     expect(textContainerUpgrade).toHaveBeenCalledWith(expect.objectContaining({
       containerID: 1,
       containerName: 'main',
-      content: 'A concise answer.',
+      content: 'A concise answer. More detail.',
     }));
     expect(rebuildPageContainer).not.toHaveBeenCalled();
   });

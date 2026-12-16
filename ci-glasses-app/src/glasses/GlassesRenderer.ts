@@ -46,14 +46,16 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Native text slots, following the stock-firmware Glyph study: a fixed label
-// stays in place while only the answer slot changes over BLE. The label never
-// captures input; the answer remains the single capture target for gestures.
+// Native text slots, following the stock-firmware Glyph study: the brand stays
+// fixed, the context changes only when the app changes state, and the answer
+// changes as streamed text arrives. Only the answer captures gestures.
 const HEADER_CONTAINER_ID = 2;
+const CONTEXT_CONTAINER_ID = 3;
 const TEXT_CONTAINER_ID = 1;
 const HEADER_TEXT = 'C O M P A N I O N';
+const INITIAL_CONTEXT = 'READY / ASK';
 
-function pageText(content: string): TextContainerProperty[] {
+function pageText(content: string, context: string): TextContainerProperty[] {
   return [
     new TextContainerProperty({
       containerID: HEADER_CONTAINER_ID,
@@ -66,12 +68,22 @@ function pageText(content: string): TextContainerProperty[] {
       content: HEADER_TEXT,
     }),
     new TextContainerProperty({
+      containerID: CONTEXT_CONTAINER_ID,
+      containerName: 'context',
+      xPosition: 24,
+      yPosition: 49,
+      width: CARD_WIDTH_PX,
+      height: 30,
+      isEventCapture: 0,
+      content: context,
+    }),
+    new TextContainerProperty({
       containerID: TEXT_CONTAINER_ID,
       containerName: 'main',
       xPosition: 24,
-      yPosition: 52,
+      yPosition: 85,
       width: CARD_WIDTH_PX,
-      height: DISPLAY_HEIGHT_PX - 72,
+      height: DISPLAY_HEIGHT_PX - 104,
       borderWidth: 1,
       borderColor: 5,
       borderRadius: 8,
@@ -86,6 +98,8 @@ export class GlassesRenderer {
   private pages: string[][] = [];
   private currentPage = 0;
   private initialized = false;
+  private viewContext = INITIAL_CONTEXT;
+  private appliedContext = INITIAL_CONTEXT;
 
   constructor(private bridge: EvenAppBridge) {}
 
@@ -96,20 +110,22 @@ export class GlassesRenderer {
     if (this.initialized) return true;
 
     const container = new CreateStartUpPageContainer({
-      containerTotalNum: 2,
-      textObject: pageText(''),
+      containerTotalNum: 3,
+      textObject: pageText('', this.viewContext),
     });
 
     const result = await this.bridge.createStartUpPageContainer(container);
     this.initialized =
       result === StartUpPageCreateResult.success;
+    if (this.initialized) this.appliedContext = this.viewContext;
     return this.initialized;
   }
 
   /**
    * Show a short status message on the glasses display.
    */
-  async showStatus(message: string): Promise<void> {
+  async showStatus(message: string, context = 'STATUS'): Promise<void> {
+    this.viewContext = context;
     await this.sendText(message);
   }
 
@@ -121,6 +137,7 @@ export class GlassesRenderer {
    * sent after the stream ends to ensure the display shows complete content.
    */
   async displayStreaming(textStream: AsyncGenerator<string>): Promise<void> {
+    this.viewContext = 'ANSWER';
     let accumulated = '';
     let lastSendTime = 0;
 
@@ -164,30 +181,11 @@ export class GlassesRenderer {
     approveLabel?: string;
     denyLabel?: string;
   }): Promise<void> {
-    const approveLabel = card.approveLabel ?? 'Approve';
-    const denyLabel = card.denyLabel ?? 'Deny';
-    // The simulator's LVGL font omits U+26A0, so spell out the warning.
-    const header = truncate(`ACTION REQUEST: ${card.tool}`, CHARS_PER_LINE);
-    const summaryLines = wordWrap(stripMarkdown(card.summary), CHARS_PER_LINE);
-    // Leave room for header + blank line + footer.
-    const summaryBudget = Math.max(1, LINES_PER_SCREEN - 3);
-    const visible = summaryLines.slice(0, summaryBudget);
-    if (summaryLines.length > summaryBudget && visible.length > 0) {
-      visible[visible.length - 1] = truncate(
-        `${visible[visible.length - 1]} …`,
-        CHARS_PER_LINE
-      );
-    }
-    // Deliberate gesture (double-tap) approves; a single tap — easy to brush
-    // by accident — only denies, which the agent can safely re-ask.
-    const footer = truncate(
-      `2×tap: ${approveLabel} · tap: ${denyLabel}`,
-      CHARS_PER_LINE
-    );
-    const lines = [header, '', ...visible, footer].slice(0, LINES_PER_SCREEN);
+    const lines = formatPromptCard(card).split('\n');
     // Clear paginated state so a stray tap after dismissal does not page.
     this.pages = [lines];
     this.currentPage = 0;
+    this.viewContext = 'ACTION / REVIEW';
     await this.sendText(lines.join('\n'));
   }
 
@@ -195,7 +193,8 @@ export class GlassesRenderer {
    * Display a static text string (non-streaming).
    * Basic Markdown formatting is stripped before rendering.
    */
-  async displayText(text: string): Promise<void> {
+  async displayText(text: string, context = 'ANSWER'): Promise<void> {
+    this.viewContext = context;
     const plain = stripMarkdown(text);
     const lines = wordWrap(plain, CHARS_PER_LINE);
     this.pages = paginate(lines, LINES_PER_SCREEN);
@@ -272,6 +271,18 @@ export class GlassesRenderer {
 
   /** One attempt: lightweight update, falling back to a full rebuild. */
   private async trySend(text: string): Promise<boolean> {
+    if (this.appliedContext !== this.viewContext) {
+      const contextOk = await this.bridge.textContainerUpgrade(
+        new TextContainerUpgrade({
+          containerID: CONTEXT_CONTAINER_ID,
+          containerName: 'context',
+          content: this.viewContext,
+        })
+      );
+      if (!contextOk) return this.rebuild(text);
+      this.appliedContext = this.viewContext;
+    }
+
     const ok = await this.bridge.textContainerUpgrade(
       new TextContainerUpgrade({
         containerID: TEXT_CONTAINER_ID,
@@ -281,12 +292,43 @@ export class GlassesRenderer {
     );
     if (ok) return true;
 
-    const container = new RebuildPageContainer({
-      containerTotalNum: 2,
-      textObject: pageText(text),
-    });
-    return this.bridge.rebuildPageContainer(container);
+    return this.rebuild(text);
   }
+
+  private async rebuild(text: string): Promise<boolean> {
+    const container = new RebuildPageContainer({
+      containerTotalNum: 3,
+      textObject: pageText(text, this.viewContext),
+    });
+    const ok = await this.bridge.rebuildPageContainer(container);
+    if (ok) {
+      this.initialized = true;
+      this.appliedContext = this.viewContext;
+    }
+    return ok;
+  }
+}
+
+/** The exact prompt text shown on the glasses and in the phone preview. */
+export function formatPromptCard(card: {
+  tool: string;
+  summary: string;
+  approveLabel?: string;
+  denyLabel?: string;
+}): string {
+  const approveLabel = card.approveLabel ?? 'Approve';
+  const denyLabel = card.denyLabel ?? 'Deny';
+  // The simulator's LVGL font omits U+26A0, so spell out the warning.
+  const header = truncate(`ACTION REQUEST: ${card.tool}`, CHARS_PER_LINE);
+  const summaryLines = wordWrap(stripMarkdown(card.summary), CHARS_PER_LINE);
+  const summaryBudget = Math.max(1, LINES_PER_SCREEN - 3);
+  const visible = summaryLines.slice(0, summaryBudget);
+  if (summaryLines.length > summaryBudget && visible.length > 0) {
+    visible[visible.length - 1] = truncate(`${visible[visible.length - 1]} …`, CHARS_PER_LINE);
+  }
+  // A stray single tap only denies; the deliberate double-tap approves.
+  const footer = truncate(`2×tap: ${approveLabel} · tap: ${denyLabel}`, CHARS_PER_LINE);
+  return [header, '', ...visible, footer].slice(0, LINES_PER_SCREEN).join('\n');
 }
 
 /**
