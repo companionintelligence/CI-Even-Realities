@@ -32,27 +32,55 @@ Technical details about the Even Realities G2 MicroLED display and how `GlassesR
 
 ## Display constraints
 
-The G2 display renders text in a fixed-size font. The app uses a 488 px text
-container within the 576 × 288 canvas:
+The G2 display renders text in a fixed-size font. The app uses three native
+text containers: a static Companion label, a state/selected-target label, and
+a framed 528 px answer area. The answer area has a 1 px border and 10 px
+padding on each side, leaving 506 px for text within the 576 × 288 canvas.
+Only the answer area captures gestures.
+This follows the native-text approach explored in the stock-firmware
+[Glyph study](https://github.com/gabrielevierti/glyph) while preserving the
+existing Even Hub SDK renderer and its streaming path.
 
 | Parameter | Value |
 |---|---|
-| Usable text width | 488 px |
+| Usable answer width | 506 px |
 | Font size | ~21 px |
 | Character width ratio | 0.55 (average char width / font size) |
-| Characters per line | ≈ 42 (`floor(488 / (21 × 0.55))`) |
+| Characters per line | ≈ 43 (`floor(506 / (21 × 0.55))`) |
 | Lines per screen | 5 |
 
 These values are defined as constants in `GlassesRenderer.ts`:
 
 ```typescript
-const DISPLAY_WIDTH_PX  = 488;
+const DISPLAY_WIDTH_PX  = 506; // card width minus border and padding
 const FONT_SIZE_PX      = 21;
 const LINES_PER_SCREEN  = 5;
-const CHARS_PER_LINE    = Math.floor(DISPLAY_WIDTH_PX / (FONT_SIZE_PX * 0.55)); // ≈ 42
+const CHARS_PER_LINE    = Math.floor(DISPLAY_WIDTH_PX / (FONT_SIZE_PX * 0.55)); // ≈ 43
 ```
 
-> **Note:** The character count is an empirical approximation. The G2 uses a proportional-ish rendering that varies by character. 42 characters per line is a conservative estimate to avoid unexpected wrapping.
+> **Note:** The character count is an empirical approximation. The G2 uses a proportional font that varies by character. Verify long answers and prompt cards on the actual glasses before shipping.
+
+![Companion G2 phone front door in the Even Hub simulator](ui/g2-home-phone.png)
+
+The front door is a **phone WebView screenshot** from the desktop Even Hub
+simulator. Its top `Connected` label and `EVEN APP BRIDGE` badge refer to the
+simulated bridge. The four cards distinguish the current Ask flow, a planned
+Widget, phone handoffs, and the separate native Terminal mode. This is not a
+physical G2 acceptance result.
+
+![Companion HUD prompt preview in the Even Hub simulator](ui/g2-hud-phone-preview.png)
+
+The second phone screenshot uses the `?screen=prompt` simulator route. Its
+approval card is synthetic and cannot authorize a real agent action. It shows
+the HUD's brand, `ACTION / REVIEW` context, and deliberate double-tap approve
+versus single-tap deny mapping. The simulator's glasses screenshot endpoint
+returns a solid green frame on both this branch and unchanged main, so the
+physical glasses layout still needs checking.
+
+The phone's Today/Ask/Place + Go/Agents front door labels planned routes and
+native Even Terminal separately. It does not add the five-action contextual
+menu to the glasses; the glasses still use the existing Ask, page, and prompt
+gestures.
 
 ---
 
@@ -101,7 +129,7 @@ This reserves one line for navigation feedback, giving 4 lines of content per pa
 
 Input text: `"The quick brown fox jumps over the lazy dog. And then the fox ran away into the forest."` (≈ 88 characters)
 
-After word-wrap (42 chars/line):
+After word-wrap (43 chars/line):
 
 ```
 Line 1: "The quick brown fox jumps over the lazy"
@@ -145,8 +173,8 @@ After streaming completes, the user can navigate pages with ring gestures.
 
 The SDK provides two methods for updating the display. `GlassesRenderer` tries the faster one first:
 
-1. **`textContainerUpgrade`** — Lightweight content-only update. Used when the container already exists.
-2. **`rebuildPageContainer`** — Full container rebuild. Used as a fallback when the lightweight update fails (e.g. on first use after a display sleep).
+1. **`textContainerUpgrade`** — Updates the answer for each throttled stream flush. The state label changes only when the view changes (ready, listening, answer, prompt, etc.).
+2. **`rebuildPageContainer`** — Rebuilds all three slots if an update fails (e.g. after display sleep).
 
 ---
 
@@ -176,22 +204,15 @@ Called once after the bridge is ready:
 
 ```typescript
 const container = new CreateStartUpPageContainer({
-  containerTotalNum: 1,
-  textObject: [
-    new TextContainerProperty({
-      containerID: 1,
-      containerName: 'main',
-      xPosition: 0,
-      yPosition: 0,
-      width: 488,
-      height: 288,
-      isEventCapture: 1,
-      content: '',
-    }),
-  ],
+  containerTotalNum: 3,
+  textObject: pageText('', 'READY / ASK'),
 });
 await bridge.createStartUpPageContainer(container);
 ```
+
+`pageText` is the renderer's internal layout helper. It puts `brand` at
+`(24,14)`, `context` at `(24,49)`, and the input-capturing `main` card at
+`(24,85)`. Exactly one slot has `isEventCapture: 1`.
 
 ### Text update (preferred)
 
@@ -210,19 +231,8 @@ await bridge.textContainerUpgrade(
 ```typescript
 await bridge.rebuildPageContainer(
   new RebuildPageContainer({
-    containerTotalNum: 1,
-    textObject: [
-      new TextContainerProperty({
-        containerID: 1,
-        containerName: 'main',
-        xPosition: 0,
-        yPosition: 0,
-        width: 488,
-        height: 288,
-        isEventCapture: 1,
-        content: 'Hello, world!\n[1/2]',
-      }),
-    ],
+    containerTotalNum: 3,
+    textObject: pageText('Hello, world!\n[1/2]', 'ANSWER / TARGET API'),
   })
 );
 ```

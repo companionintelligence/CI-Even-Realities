@@ -40,6 +40,7 @@ export class ChatView {
   private micBtn: HTMLButtonElement;
   private hintEl: HTMLElement;
   private glassesPreview: HTMLElement;
+  private glassesContext: HTMLElement;
   private messages: ChatMessage[] = [];
   private onMicStart?: OnMicStartCallback;
   private onMicStop?: OnMicStopCallback;
@@ -64,14 +65,22 @@ export class ChatView {
 
     const previewLabel = document.createElement('div');
     previewLabel.className = 'glasses-preview__label';
-    previewLabel.textContent = 'Glasses display';
+    previewLabel.textContent = 'Glasses preview';
 
+    const glassesFrame = document.createElement('div');
+    glassesFrame.className = 'glasses-preview';
+    const glassesBrand = document.createElement('div');
+    glassesBrand.className = 'glasses-preview__brand';
+    glassesBrand.textContent = 'C O M P A N I O N';
+    this.glassesContext = document.createElement('div');
+    this.glassesContext.className = 'glasses-preview__context';
+    this.glassesContext.textContent = 'READY / ASK';
     this.glassesPreview = document.createElement('div');
-    this.glassesPreview.className = 'glasses-preview';
-    this.glassesPreview.textContent = '';
+    this.glassesPreview.className = 'glasses-preview__content';
+    glassesFrame.append(glassesBrand, this.glassesContext, this.glassesPreview);
 
     previewWrapper.appendChild(previewLabel);
-    previewWrapper.appendChild(this.glassesPreview);
+    previewWrapper.appendChild(glassesFrame);
 
     const controls = document.createElement('div');
     controls.className = 'chat-view__controls';
@@ -151,7 +160,8 @@ export class ChatView {
   }
 
   /** Update the glasses preview panel. */
-  updateGlassesPreview(text: string): void {
+  updateGlassesPreview(text: string, context = 'ANSWER'): void {
+    this.glassesContext.textContent = context;
     this.glassesPreview.textContent = text;
   }
 

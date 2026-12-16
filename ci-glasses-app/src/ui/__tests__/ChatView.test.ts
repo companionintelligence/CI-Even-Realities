@@ -22,3 +22,26 @@ describe('ChatView microphone control', () => {
     expect(stop).not.toHaveBeenCalled();
   });
 });
+
+describe('ChatView glasses preview', () => {
+  it('keeps the brand and answer in separate native-style slots', () => {
+    const container = document.createElement('div');
+    const statusBar = { setStatus: vi.fn() } as unknown as StatusBar;
+    const chat = new ChatView(container, statusBar);
+
+    chat.updateGlassesPreview('CI Companion ready', 'READY / ASK');
+
+    expect(container.querySelector('.glasses-preview__brand')?.textContent)
+      .toBe('C O M P A N I O N');
+    expect(container.querySelector('.glasses-preview__content')?.textContent)
+      .toBe('CI Companion ready');
+    expect(container.querySelector('.glasses-preview__context')?.textContent)
+      .toBe('READY / ASK');
+
+    chat.updateGlassesPreview('Memory found one note.', 'ANSWER / TARGET MEMORY');
+    expect(container.querySelector('.glasses-preview__content')?.textContent)
+      .toBe('Memory found one note.');
+    expect(container.querySelector('.glasses-preview__context')?.textContent)
+      .toBe('ANSWER / TARGET MEMORY');
+  });
+});
