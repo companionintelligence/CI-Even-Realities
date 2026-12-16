@@ -320,7 +320,7 @@ describe('Main turn binding', () => {
 
     await currentAuthStore().signIn({
       accessToken: 'new-account', tokenType: 'Bearer', expiresAt: Date.now() + 60_000,
-      binding: { issuer: 'https://hub.ci.computer/api/auth', clientId: 'ci-even' },
+      binding: { issuer: 'https://hub.companionintel.com/api/auth', clientId: 'ci-even' },
     });
     releaseProbe();
     await vi.waitFor(() => expect(document.body.textContent)
@@ -337,7 +337,7 @@ describe('Main turn binding', () => {
     await store.signIn({
       accessToken: 'expired', tokenType: 'Bearer', expiresAt: Date.now() - 1,
       refreshToken: 'old-refresh',
-      binding: { issuer: 'https://hub.ci.computer/api/auth', clientId: 'ci-even' },
+      binding: { issuer: 'https://hub.companionintel.com/api/auth', clientId: 'ci-even' },
     });
     requiredElement('.chip').click();
     await vi.waitFor(() => expect(document.body.textContent).toContain('Make a short five-item checklist for a day trip.'));

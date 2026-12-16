@@ -19,7 +19,7 @@
     {
       "name": "network",
       "desc": "Sign in with Companion Intelligence. Chat and voice require a separately declared Agent Hub origin in the package.",
-      "whitelist": ["https://hub.ci.computer"]
+      "whitelist": ["https://hub.companionintel.com"]
     }
   ],
   "supported_languages": ["en"]

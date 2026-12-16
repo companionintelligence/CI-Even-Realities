@@ -18,7 +18,7 @@ describe('Settings', () => {
       expect(cfg.storeContext).toBe(true);
       expect(cfg.ttsEnabled).toBe(false);
       expect(cfg.maxHistoryMessages).toBe(20);
-      expect(cfg.authMode).toBe('apiKey');
+      expect(cfg.authMode).toBe('oidc');
       expect(cfg.oidcClientId).toBe('ci-even');
       expect(cfg.hubBaseUrl).toBe('http://localhost');
       expect(cfg.useMemory).toBe(false);
@@ -27,12 +27,12 @@ describe('Settings', () => {
     it('defaults the OIDC client to the dedicated ci-even public client', () => {
       const cfg = new Settings().get();
       expect(cfg.oidcClientId).toBe('ci-even');
-      expect(cfg.oidcIssuer).toBe('https://hub.ci.computer/api/auth');
+      expect(cfg.oidcIssuer).toBe('https://hub.companionintel.com/api/auth');
       expect(cfg.oidcScope).toContain('offline_access');
     });
 
-    it('still defaults to legacy api-key auth mode (opt-in OIDC)', () => {
-      expect(new Settings().get().authMode).toBe('apiKey');
+    it('starts a fresh beta install in staging Companion sign-in mode', () => {
+      expect(new Settings().get().authMode).toBe('oidc');
     });
   });
 

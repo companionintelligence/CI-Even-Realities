@@ -117,12 +117,10 @@ const DEFAULT_CONFIG: BackendConfig = {
   ttsEnabled: false,
   maxHistoryMessages: 20,
 
-  // Default to the legacy static-key mode so existing installs keep working;
-  // users opt into OIDC from the Account section in Settings.
-  authMode: 'apiKey',
-  // Production CI-Portal issuer (Better-Auth mount). Configurable in Settings
-  // for staging/dev/self-hosted Portals. See CI-Server PortalTokenService.
-  oidcIssuer: 'https://hub.ci.computer/api/auth',
+  // Private CES beta: sign in through the isolated staging Portal by default.
+  // Existing saved settings still take precedence; testers use a fresh install.
+  authMode: 'oidc',
+  oidcIssuer: 'https://hub.companionintel.com/api/auth',
   // Dedicated public PKCE client for the glasses (registered in CI-Portal
   // PUBLIC_CLIENTS; accepted by CI-Server's PORTAL_OIDC_AUDIENCE). Tokens carry
   // aud: ci-even.
