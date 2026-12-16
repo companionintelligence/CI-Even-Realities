@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { checkNetworkAllowlist, PORTAL_ORIGIN } from './check-network-allowlist.mjs';
+import { checkNetworkAllowlist, PORTAL_ORIGIN, DEV_PORTAL_ORIGIN } from './check-network-allowlist.mjs';
 
 const manifest = (whitelist) => ({ permissions: [{ name: 'network', whitelist }] });
 
@@ -20,7 +20,16 @@ test('rejects wildcards, bare hosts, paths, and HTTP destinations', () => {
 
 test('refuses a Portal-only release package and a missing Portal origin', () => {
   assert.match(checkNetworkAllowlist(manifest([PORTAL_ORIGIN]), true).join(' '), /Agent Hub/);
+  assert.match(checkNetworkAllowlist(manifest([DEV_PORTAL_ORIGIN]), true).join(' '), /Agent Hub/);
+  assert.match(checkNetworkAllowlist(manifest([PORTAL_ORIGIN, DEV_PORTAL_ORIGIN]), true).join(' '), /Agent Hub/);
   assert.match(checkNetworkAllowlist(manifest(['https://bridge.example.test']), true).join(' '), /CI-Portal/);
+});
+
+test('accepts a dev Portal issuer with a distinct Bridge origin', () => {
+  assert.deepEqual(checkNetworkAllowlist(manifest([
+    DEV_PORTAL_ORIGIN,
+    'https://bridge-dev.example.test',
+  ]), true), []);
 });
 
 test('rejects duplicate network permissions instead of ignoring a later destination', () => {

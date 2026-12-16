@@ -7,6 +7,12 @@ are unsupported. CORS is a second independent check. A local simulator,
 successful `evenhub pack`, or host-side `curl` cannot prove the packaged phone
 path. See [CI-Engineering #564](https://github.com/companionintelligence/CI-Engineering/issues/564).
 
+For a private dev-Portal beta, `https://hub.companionintelligence.com` is a
+second recognized sign-in origin. Neither it nor the production Portal origin
+counts as the required Bridge destination; packaging still needs a distinct,
+verified HTTPS app route. Select the matching issuer in phone Settings and
+pair the Bridge's Hub to that issuer before testing owner authentication.
+
 ## Current route status (2026-12-15)
 
 - The Portal OIDC issuer is `https://hub.ci.computer`; the setup site
