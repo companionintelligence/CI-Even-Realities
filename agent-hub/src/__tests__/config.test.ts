@@ -32,6 +32,7 @@ describe('loadConfig', () => {
 
     it('defaults portalOidcEnabled to false', () => {
       expect(cfg.portalOidcEnabled).toBe(false);
+      expect(cfg.portalOidcOnly).toBe(false);
     });
 
     it('defaults portalIssuer to the production Portal', () => {
@@ -88,6 +89,35 @@ describe('loadConfig', () => {
     it('an explicit HUB_BIND wins even when a token is also set', () => {
       const cfg = loadConfig({ HUB_TOKEN: 'secret', HUB_BIND: '10.0.0.1' });
       expect(cfg.bind).toBe('10.0.0.1');
+    });
+
+    it('keeps a stale static token on loopback in Portal-only mode', () => {
+      const cfg = loadConfig({
+        HUB_TOKEN: 'stale-secret',
+        PORTAL_OIDC_ONLY: 'true',
+        PORTAL_OIDC_ENABLED: 'true',
+        PORTAL_OIDC_SUBJECT: 'owner-1',
+      });
+      expect(cfg.bind).toBe('127.0.0.1');
+      expect(cfg.portalOidcOnly).toBe(true);
+      expect(cfg.authToken).toBe('stale-secret');
+    });
+  });
+
+  describe('Portal-only mode', () => {
+    it('requires enabled owner-scoped ci-even OIDC', () => {
+      const valid = {
+        PORTAL_OIDC_ONLY: '1',
+        PORTAL_OIDC_ENABLED: 'true',
+        PORTAL_OIDC_SUBJECT: 'owner-1',
+      };
+      expect(loadConfig(valid).portalOidcOnly).toBe(true);
+      expect(() => loadConfig({ ...valid, PORTAL_OIDC_ENABLED: 'false' })).toThrow(/requires enabled Portal OIDC/);
+      expect(() => loadConfig({ ...valid, PORTAL_OIDC_SUBJECT: '  ' })).toThrow(/owner subject/);
+      expect(() => loadConfig({ ...valid, PORTAL_OIDC_AUDIENCE: 'ci-hub' })).toThrow(/ci-even audience/);
+      expect(() => loadConfig({ ...valid, PORTAL_OIDC_AUDIENCE: 'ci-even,ci-hub' })).toThrow(/ci-even audience/);
+      expect(() => loadConfig({ ...valid, PORTAL_OIDC_ONLY: 'tru' })).toThrow(/must be true or false/);
+      expect(loadConfig({ PORTAL_OIDC_ONLY: 'false' }).portalOidcOnly).toBe(false);
     });
   });
 

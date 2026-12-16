@@ -2,7 +2,8 @@
  * auth.ts
  *
  * Optional CI-Portal OIDC resource-server verification. When enabled, the hub
- * accepts CI-Portal-issued JWTs (in addition to the static HUB_TOKEN) as
+ * accepts CI-Portal-issued JWTs (alongside the static HUB_TOKEN unless
+ * PORTAL_OIDC_ONLY is enabled) as
  * request authentication — the same trust model the rest of the platform uses
  * (Hub-side services validate Portal tokens against the Portal JWKS).
  *

@@ -224,13 +224,46 @@ export class ApiAdapter {
   async testConnection(): Promise<ConnectionResult> {
     // The agent-hub answers OPTIONS before authentication, so a preflight can
     // say "reachable" even when every real chat request would be rejected.
-    // Its public health route identifies the service; then the capability
-    // route validates the actual bearer and selected target. Other OpenAI-
+    // Its health route identifies the service; Public web Hub login may also
+    // protect that route, so send the same bearer used for capabilities and
+    // chat. The capability route validates the selected target. Other OpenAI-
     // compatible servers keep the existing endpoint probes below.
+    const expectsBridge = HUB_ROUTED_KINDS.has(this.config.backendKind) ||
+      (this.config.authMode === 'oidc' && this.config.oidcClientId === 'ci-even');
     try {
-      const health = await fetch(`${this.config.baseUrl}/healthz`, {
-        signal: AbortSignal.timeout(5000),
-      });
+      const health = await authedFetch(
+        this.tokenProvider,
+        this.config.apiKey,
+        (bearer) => fetch(`${this.config.baseUrl}/healthz`, {
+          headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5000),
+        })
+      );
+      if (expectsBridge && (health.status === 401 || health.status === 403)) {
+        return {
+          reachable: false,
+          supportsCompletions: false,
+          supportsResponses: false,
+          error: `Companion bridge rejected this sign-in or API key (HTTP ${health.status}).`,
+        };
+      }
+      if (expectsBridge && (health.type === 'opaqueredirect' || (health.status >= 300 && health.status < 400))) {
+        return {
+          reachable: false,
+          supportsCompletions: false,
+          supportsResponses: false,
+          error: 'Companion bridge health check redirected to sign-in.',
+        };
+      }
+      if (expectsBridge && health.status >= 500) {
+        return {
+          reachable: false,
+          supportsCompletions: false,
+          supportsResponses: false,
+          error: `Companion bridge health check failed (HTTP ${health.status}).`,
+        };
+      }
       if (health.ok) {
         const data = (await health.json()) as { service?: unknown };
         if (data.service === 'ci-glasses-agent-hub') {

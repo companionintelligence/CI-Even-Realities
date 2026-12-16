@@ -104,9 +104,9 @@ function main(): void {
   server.listen(cfg.port, cfg.bind, () => {
     const exposureNote =
       cfg.bind === '127.0.0.1'
-        ? '  (loopback only — set HUB_TOKEN + HUB_BIND=0.0.0.0 for LAN)'
-        : !cfg.authToken
-          ? '  ⚠ exposed without HUB_TOKEN — set one before production use'
+        ? '  (loopback only — set HUB_BIND explicitly for network access)'
+        : !cfg.authToken && !cfg.portalOidcEnabled
+          ? '  ⚠ exposed without authentication — configure it before production use'
           : '';
     console.log(
       `[hub] listening on http://${cfg.bind}:${cfg.port}  default=${cfg.agentKind}  targets=[${[...registry.keys()].join(', ')}]${exposureNote}`

@@ -52,8 +52,8 @@ AGENT_KIND=openai DOWNSTREAM_URL=https://api.openai.com DOWNSTREAM_API_KEY=sk-..
 | Env var | Default | What it does |
 |---|---|---|
 | `HUB_PORT` | `8787` | Bind port |
-| `HUB_BIND` | `127.0.0.1` (no token) / `0.0.0.0` (token set) | Interface to bind on. Default is loopback when `HUB_TOKEN` is empty so a misconfigured hub doesn't end up exposed on the LAN. Set `HUB_BIND=0.0.0.0` once a token is configured. |
-| `HUB_TOKEN` | *(empty)* | Static bearer token; empty = no static auth + loopback-only by default |
+| `HUB_BIND` | `127.0.0.1` (no usable static token) / `0.0.0.0` (static token set) | Interface to bind on. Portal-only mode defaults to loopback even if a stale `HUB_TOKEN` is present. Set an explicit bind only after configuring authentication and a protected ingress. |
+| `HUB_TOKEN` | *(empty)* | Static bearer token; ignored when `PORTAL_OIDC_ONLY=true`. Empty with OIDC disabled permits local development requests. |
 | `AGENT_KIND` | `openai` | **Default** target when a request omits `metadata.agent_kind`. The hub multiplexes all configured targets at once — the glasses switch between `openai`, `local-llm`, `hermes`, `openclaw`, `memory`, `claude-cli`, `codex-cli` per request without a restart. |
 | `DOWNSTREAM_URL` | `http://localhost:11434` | Used by `openai` / `local-llm`. Falls back to `CI_LLM_BASE_URL` (trailing `/v1` stripped). |
 | `DOWNSTREAM_API_KEY` | *(empty)* | Used by `openai` / `local-llm`. Falls back to `CI_LLM_API_KEY`. |
@@ -64,7 +64,8 @@ AGENT_KIND=openai DOWNSTREAM_URL=https://api.openai.com DOWNSTREAM_API_KEY=sk-..
 | `OPENCLAW_GATEWAY_URL` | *(empty)* | Endpoint for `openclaw` adapter |
 | `OPENCLAW_TOKEN` | *(empty)* | Bearer for the Gateway |
 | `AGENT_CWD` | `process.cwd()` | Working directory for coding-agent subprocesses |
-| `PORTAL_OIDC_ENABLED` | `false` | When `true`, accept CI-Portal-issued JWTs (verified via JWKS) in addition to `HUB_TOKEN`. |
+| `PORTAL_OIDC_ENABLED` | `false` | When `true`, accept CI-Portal-issued JWTs (verified via JWKS). Static `HUB_TOKEN` also works unless Portal-only mode is enabled. |
+| `PORTAL_OIDC_ONLY` | `false` | When `true`, reject static and anonymous requests even if `HUB_TOKEN` is set. Startup requires enabled OIDC, a nonempty owner subject, and exactly the `ci-even` audience. Set this to a literal `true` in the protected Bridge container environment. |
 | `PORTAL_OIDC_ISSUER` | `https://hub.ci.computer` (or `CI_CLOUD_URL`) | Expected `iss` claim. |
 | `PORTAL_OIDC_JWKS_URI` | `${issuer}/api/auth/jwks` | JWKS endpoint used to verify EdDSA signatures. |
 | `PORTAL_OIDC_AUDIENCE` | `ci-even` | Allowed `aud` for glasses tokens (CI-Portal sets `aud === client_id`). Keep other clients out unless explicitly needed. |
@@ -93,7 +94,7 @@ The hub ships as a CI-Hub marketplace app — **Companion Glasses Bridge** (`ci-
 | `CI_SERVER_URL` | `memory` target base URL | Companion Memory recall |
 | `CI_SERVER_TOKEN` | `CI_SERVER_API_KEY` alias | — |
 
-Inference and Memory endpoints are injected automatically. Portal sign-in also needs `PORTAL_OIDC_SUBJECT` set to the owning account's JWT `sub`; without it, Portal tokens are denied. Optional extras remain opt-in via the app's install form (or plain env when running the image by hand): `HERMES_GATEWAY_URL` / `HERMES_APP_SEED` for the `hermes` target, `OPENCLAW_GATEWAY_URL` / `OPENCLAW_TOKEN` for `openclaw`, and `HUB_TOKEN` for static-bearer clients. Voice transcription through this bridge needs `STT_URL` configured; without it the endpoint returns `501`.
+Inference and Memory endpoints are injected automatically. Portal sign-in also needs `PORTAL_OIDC_SUBJECT` set to the owning account's JWT `sub`; without it, Portal tokens are denied. Optional extras remain opt-in via the app's install form (or plain env when running the image by hand): `HERMES_GATEWAY_URL` / `HERMES_APP_SEED` for the `hermes` target and `OPENCLAW_GATEWAY_URL` / `OPENCLAW_TOKEN` for `openclaw`. Standalone clients may use `HUB_TOKEN`; the protected glasses deployment should set `PORTAL_OIDC_ONLY=true` so a stale static token cannot override owner-scoped access. Voice transcription through this bridge needs `STT_URL` configured; without it the endpoint returns `501`.
 
 The same image runs standalone:
 
@@ -158,7 +159,7 @@ The hub never invents an option id — it forwards exactly what the prompt decla
 
 ## Security
 
-- Hub binds to `127.0.0.1` by default when `HUB_TOKEN` is empty. A reverse proxy can still make that listener reachable to other devices. Enable owner-scoped Portal OIDC or a static token before connecting any proxy.
+- Hub binds to `127.0.0.1` by default when no usable static token is configured. A reverse proxy can still make that listener reachable to other devices. Enable owner-scoped Portal OIDC or a static token before connecting any proxy; a packaged G2 Bridge also needs the Hub's Public web Traefik owner-role gate.
 - Pair with Tailscale (or equivalent) for off-LAN access. Never expose to the public internet without TLS.
 - The `claude-cli` adapter runs with the hub process's permissions. The Codex exec adapter explicitly uses a read-only sandbox. Run the hub as an unprivileged user.
 
@@ -166,7 +167,7 @@ For an Even Hub package, verify the exact HTTPS origin, anonymous denial, and ow
 
 ### CI-Portal OIDC (optional)
 
-Set `PORTAL_OIDC_ENABLED=true` and `PORTAL_OIDC_SUBJECT=<owner-sub>` to accept Portal JWTs from the owning account. The verifier checks signature, issuer, the dedicated `ci-even` audience, and `sub`. A valid token from another account is refused. Portal-authenticated requests can reach only `PORTAL_OIDC_ALLOWED_KINDS`; CLI targets are excluded by default. The static `HUB_TOKEN` retains full local administration. Session ids are bound to the authenticating principal, so another principal cannot resume, approve, cancel, or replace a turn.
+Set `PORTAL_OIDC_ENABLED=true` and `PORTAL_OIDC_SUBJECT=<owner-sub>` to accept Portal JWTs from the owning account. The verifier checks signature, issuer, the dedicated `ci-even` audience, and `sub`. A valid token from another account is refused. Portal-authenticated requests can reach only `PORTAL_OIDC_ALLOWED_KINDS`; CLI targets are excluded by default. Set `PORTAL_OIDC_ONLY=true` for a glasses Bridge deployment: it ignores any `HUB_TOKEN`, refuses anonymous access, and fails startup without the owner configuration. Without that flag, the static token retains local administration for standalone use. Session ids are bound to the authenticating principal, so another principal cannot resume, approve, cancel, or replace a turn.
 
 ---
 

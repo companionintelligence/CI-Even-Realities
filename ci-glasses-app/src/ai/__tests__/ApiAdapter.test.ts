@@ -73,6 +73,9 @@ describe('ApiAdapter', () => {
         'http://localhost:8080/healthz',
         'http://localhost:8080/v1/capabilities',
       ]);
+      expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers).toEqual({
+        Authorization: 'Bearer owner-token',
+      });
       expect((fetchMock.mock.calls[1]?.[1] as RequestInit | undefined)?.headers).toEqual({
         Authorization: 'Bearer owner-token',
       });
@@ -86,10 +89,21 @@ describe('ApiAdapter', () => {
       expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit)?.method === 'OPTIONS')).toBe(false);
     });
 
+    it.each([401, 403, 302, 502])('does not treat a protected or broken health check (HTTP %i) as a connection', async (status) => {
+      fetchMock.mockImplementation(async () => new Response(null, {
+        status,
+        ...(status === 302 ? { headers: { Location: 'https://hub.ci.computer/' } } : {}),
+      }));
+      const result = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'auto' }).testConnection();
+      expect(result.reachable).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it('refreshes an expired Portal bearer once before reporting success', async () => {
+      let bearer = 'expired';
       const provider: TokenProvider = {
-        getBearer: vi.fn().mockResolvedValueOnce('expired').mockResolvedValueOnce('renewed'),
-        onUnauthorized: vi.fn().mockResolvedValue(true),
+        getBearer: vi.fn().mockImplementation(async () => bearer),
+        onUnauthorized: vi.fn().mockImplementation(async () => { bearer = 'renewed'; return true; }),
       };
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.endsWith('/healthz')) return health();
@@ -101,6 +115,27 @@ describe('ApiAdapter', () => {
       expect(result.reachable).toBe(true);
       expect(provider.onUnauthorized).toHaveBeenCalledOnce();
       expect(fetchMock.mock.calls).toHaveLength(3);
+    });
+
+    it('authenticates and refreshes a health check protected by Hub login', async () => {
+      let bearer = 'expired';
+      const provider: TokenProvider = {
+        getBearer: async () => bearer,
+        onUnauthorized: vi.fn().mockImplementation(async () => { bearer = 'renewed'; return true; }),
+      };
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const authorized = (init?.headers as Record<string, string>)?.Authorization === 'Bearer renewed';
+        if (url.endsWith('/healthz')) return authorized ? health() : new Response(null, { status: 401 });
+        return authorized ? capabilities() : new Response(null, { status: 401 });
+      });
+      const result = await new ApiAdapter({ ...BASE_CONFIG, backendKind: 'auto' }, provider).testConnection();
+      expect(result.reachable).toBe(true);
+      expect(provider.onUnauthorized).toHaveBeenCalledOnce();
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        'http://localhost:8080/healthz',
+        'http://localhost:8080/healthz',
+        'http://localhost:8080/v1/capabilities',
+      ]);
     });
 
     it('reports denied route, missing Memory context, and no permitted default', async () => {
@@ -126,6 +161,15 @@ describe('ApiAdapter', () => {
       expect(result).toMatchObject({ reachable: true, supportsCompletions: true, supportsResponses: true });
       expect(fetchMock.mock.calls.map(([, init]) => (init as RequestInit | undefined)?.method))
         .toEqual([undefined, 'OPTIONS', 'OPTIONS']);
+    });
+
+    it('keeps generic OpenAI probes when its unrelated health route rejects the key', async () => {
+      fetchMock.mockImplementation(async (url: string) => url.endsWith('/healthz')
+        ? new Response(null, { status: 401 })
+        : new Response(null, { status: 204 }));
+      const result = await new ApiAdapter(BASE_CONFIG).testConnection();
+      expect(result).toMatchObject({ reachable: true, supportsCompletions: true });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
     });
   });
 

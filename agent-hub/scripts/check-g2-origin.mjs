@@ -43,8 +43,9 @@ function parseWebviewOrigin(value) {
 
 async function request(url, init = {}) {
   try {
-    // Never forward the owner bearer to a redirected host.
-    return await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+    // Never forward the owner bearer to a redirected host. An anonymous
+    // request may receive the Hub login redirect rather than a JSON 401.
+    return await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
   } catch {
     fail('The HTTPS origin is unreachable with a valid TLS certificate from this host.');
   }
@@ -52,6 +53,12 @@ async function request(url, init = {}) {
 
 function expectStatus(label, response, expected) {
   if (response.status !== expected) fail(`${label}: expected HTTP ${expected}, got ${response.status}.`);
+}
+
+function expectDenied(label, response) {
+  if (response.status === 401 || response.status === 403) return;
+  if (response.status >= 300 && response.status < 400 && response.headers.has('location')) return;
+  fail(`${label}: anonymous request was not denied (HTTP ${response.status}).`);
 }
 
 function expectCors(label, response, origin, method) {
@@ -86,7 +93,10 @@ async function portalToken() {
 
 async function main() {
   const origin = parseOrigin(originInput);
-  const health = await request(`${origin}/healthz`);
+  const token = await portalToken();
+  const health = await request(`${origin}/healthz`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   expectStatus('healthz', health, 200);
   let healthBody;
   try { healthBody = await health.json(); } catch { fail('healthz did not return JSON.'); }
@@ -99,7 +109,7 @@ async function main() {
     ['/v1/audio/transcriptions', { method: 'POST', body: new FormData() }],
   ];
   for (const [path, init] of guarded) {
-    expectStatus(`anonymous ${path}`, await request(`${origin}${path}`, init), 401);
+    expectDenied(`anonymous ${path}`, await request(`${origin}${path}`, init));
   }
   console.log('Anonymous chat, speech, and capability access: denied');
 
@@ -124,7 +134,6 @@ async function main() {
     console.log('Capability, chat, and speech CORS preflights: OK');
   }
 
-  const token = await portalToken();
   const capabilities = await request(`${origin}/v1/capabilities`, {
     headers: {
       Authorization: `Bearer ${token}`,

@@ -15,38 +15,56 @@ path. See [CI-Engineering #564](https://github.com/companionintelligence/CI-Engi
 - An existing private HTTPS route is reserved for an Agent Hub loopback port,
   but it returned HTTP 502 on `/healthz`, `/v1/capabilities`,
   `/v1/chat/completions`, and `/v1/audio/transcriptions` when checked. There
-  was no listener on port 8787. Do not whitelist or advertise it as live yet.
+  was no listener on port 8787. More importantly, Hub's Private VPN Serve
+  traffic bypasses Traefik forward auth, so this direct route cannot enforce
+  the required Hub owner-role gate. Do not use or whitelist it for G2.
 - The G2 phone's ability to fetch the selected origin while Even App is
   running has not been verified.
 - No fixed first-party HTTPS glasses relay was found among deployed Worker
-  domains or `ci.computer` DNS records. The Marketplace bridge is quarantined
-  pending a verified image, Hub owner-subject mapping, and a reachable route.
+  domains or `ci.computer` DNS records. The connected Cloudflare account also
+  has no identifiable Bridge DNS record in its `ci*.pw` Public web zones or
+  Companion Intelligence domains. No exact Public web Bridge origin can be
+  preflighted yet. The Marketplace bridge is quarantined pending a verified
+  image, Hub owner-subject mapping, and a reachable route.
+- Hub's current Traefik forward auth accepts verified `ci-even` Portal Bearer
+  tokens and checks membership in the paired organization. Its generic
+  membership verdict can be cached for 60 seconds; a Bridge-specific,
+  per-request owner-role check and its CORS preflight exemption are still
+  required before using a Public web Bridge route.
 
 ## Safe internal CES path
 
-1. Use a **verified exact HTTPS Tailscale Serve origin**, including its port,
-   for a package tailored to that owner setup. Confirm the phone is on the
-   same tailnet and can reach the origin. Do not add a guessed private URL to
-   a public EHPK.
-2. Run Agent Hub on `127.0.0.1:8787` with
-   `PORTAL_OIDC_ENABLED=true`, `PORTAL_OIDC_AUDIENCE=ci-even`, and the verified
-   owner's `PORTAL_OIDC_SUBJECT`. Leave `HUB_TOKEN` empty for the phone flow;
-   keep CLI target kinds excluded. Configure a working `STT_URL` and the
-   selected chat target. Configure Memory server/key only for an owner-granted
-   Memory demo. Supply credentials through a secured host environment; do not
-   paste or print them in a PR or chat.
-3. **Do not start with Agent Hub defaults behind Tailscale Serve.** With no
-   static token and OIDC disabled, the router permits anonymous local-dev
-   requests. A loopback listener is still reachable through the existing
-   reverse proxy.
-4. Run the host-side preflight. It requires a mode-0600 file containing an
-   owner `ci-even` access token, checks the real TLS endpoint and service
-   marker, requires anonymous `401` on chat/speech/capabilities, and checks
-   owner-scoped capabilities and configured STT. It never prints the token:
+1. Publish and verify the Bridge image, then install it on the owner's Hub as
+   a **Public web app with Hub login enabled**. Use its actual, fixed HTTPS
+   first-party app hostname for a CES package tailored to that Hub. Confirm
+   the route traverses both Traefik entrypoints with forward auth. Do not
+   expose a direct host port, use Private VPN Serve, disable Hub login, or
+   make Bridge API paths public.
+2. Merge and deploy the Bridge-specific Traefik forward-auth check first:
+   allow only the official Bridge install host, verify each `ci-even` Bearer
+   token, and query the paired organization's current owner role on every
+   Bridge request. A generic cached member verdict is insufficient. Permit
+   unauthenticated `OPTIONS` preflights only for that install host; the real
+   request still requires the Bearer and owner-role check.
+3. Run Agent Hub in the Bridge container with `PORTAL_OIDC_ENABLED=true`,
+   `PORTAL_OIDC_ONLY=true`, `PORTAL_OIDC_AUDIENCE=ci-even`, and the verified
+   owner's `PORTAL_OIDC_SUBJECT`. Set `PORTAL_OIDC_ONLY` to a literal `true` in
+   the container definition so a stale user environment `HUB_TOKEN` cannot
+   restore static access. The service fails startup without valid owner OIDC
+   configuration. Keep CLI target kinds excluded. Configure a working
+   `STT_URL` and chat target; configure Memory only for an owner-granted demo.
+   Supply credentials through a secured host environment; do not paste them
+   into a PR or chat.
+4. Run the host-side preflight against the **Public web app** origin. It
+   requires a mode-0600 file containing an owner `ci-even` access token,
+   checks the TLS endpoint and authenticated service marker, requires denial
+   of anonymous chat/speech/capabilities (an HTTP refusal or Hub login
+   redirect), and checks owner-scoped capabilities and configured STT. It
+   never prints or follows a redirect with the token:
 
    ```bash
    cd agent-hub
-   G2_AGENT_ORIGIN=https://YOUR-VERIFIED-TAILNET-HOST:PORT \
+   G2_AGENT_ORIGIN=https://YOUR-VERIFIED-PUBLIC-WEB-APP-HOST \
      G2_PORTAL_TOKEN_FILE=/path/to/private-token-file \
      G2_REQUIRE_MEMORY=true npm run check:g2-origin
    ```
@@ -56,7 +74,10 @@ path. See [CI-Engineering #564](https://github.com/companionintelligence/CI-Engi
    WebView `Origin` header from device evidence; using a representative origin
    is only a server-shape check. The preflight does **not** run STT, inference,
    phone networking, or physical G2 display checks.
-5. Add **only** that verified Agent Hub origin and the Portal origin to the
+5. Verify a stale static Bridge token is rejected, a current owner token
+   succeeds, and a valid non-owner token fails at Traefik. Test the selected
+   origin from the phone's Even WebView. Add **only** that verified Bridge
+   origin and the Portal origin to the
    internal package's whitelist. Build a new EHPK and repeat the preflight
    through the package on the phone. Test both microphones, sign-in/refresh,
    chat, lock/unlock, and G2 HUD on a named beta build before store review.
@@ -67,25 +88,29 @@ Dynamic per-Hub addresses cannot fit a single static Even whitelist. A public
 CI Companion release needs one stable HTTPS first-party glasses gateway that
 routes by a verified Portal owner. A deployment to `er.ci.computer` would
 misuse the setup Worker: it has no private Hub route. Reserve and verify a new
-origin before placing it in a public EHPK.
+origin before placing it in a public EHPK. The CES Public web Bridge hostname
+can support one owner-targeted package, but does not by itself solve the
+general store package's origin requirement.
 
 ### Gateway contract
 
 - **Ingress:** Serve `/healthz`, `/v1/capabilities`,
   `/v1/chat/completions`, `/v1/audio/transcriptions`, and the session action
-  paths used by the app over one stable TLS origin. Preserve chat SSE and
-  cancellation semantics. Keep `/healthz` a liveness check only.
+  paths used by the app over one stable TLS origin. Route an owner's requests
+  onward only to that owner's Hub Public web Bridge route through Traefik,
+  with Hub login and Bridge-specific owner-role checks enabled. Preserve chat
+  SSE and cancellation semantics. Keep `/healthz` a liveness check only.
 - **Identity:** Verify each Portal JWT signature against the issuer's JWKS,
   require the exact `ci-even` audience and expiry, and derive the owner key
   from the verified `sub`. Reject missing or invalid tokens before selecting
   an upstream. Do not trust owner IDs, backend URLs, or forwarded identity
   headers supplied by the phone.
 - **Pairing:** Store a server-side mapping from that owner key to one enabled
-  Hub connection established by a separate owner-authorized pairing flow.
-  The Hub initiates or authenticates its private connection; the public
-  gateway never accepts a phone-provided target address or acts as an open
-  proxy. Disabled or offline pairings fail closed. The Hub still verifies
-  the owner token and allowed target kinds before invoking an adapter.
+  Hub Public web Bridge origin established by a separate owner-authorized
+  pairing flow. The public gateway never accepts a phone-provided target
+  address or acts as an open proxy. Disabled or offline pairings fail closed.
+  The Hub and Agent Hub still verify the owner token and allowed target kinds
+  before invoking an adapter.
 - **WebView and media:** Permit only observed packaged WebView origins in
   CORS, with `Authorization` and `Content-Type` and only required methods.
   Limit speech upload bytes and request rate, bound upstream timeouts, and
