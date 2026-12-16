@@ -95,26 +95,39 @@ describe('ChatView glasses preview', () => {
     expect(container.textContent).not.toContain('private old account text');
     expect(container.textContent).not.toContain('ACTION REQUEST: old account');
     expect(container.textContent).not.toContain('old account preview');
-    expect(container.querySelector('.glasses-preview__context')?.textContent).toBe('SESSION / RESET');
+    expect(container.querySelector('.glasses-preview')?.textContent).toBe('Session changed');
+    expect(container.querySelector<HTMLElement>('.glasses-preview__orbit')?.hidden).toBe(true);
   });
-  it('keeps the brand and answer in separate native-style slots', () => {
+
+  it('shows the orbit and a single instruction only while ready', () => {
     const container = document.createElement('div');
     const statusBar = { setStatus: vi.fn() } as unknown as StatusBar;
     const chat = new ChatView(container, statusBar);
+    const frame = container.querySelector('.glasses-preview');
+    const orbit = container.querySelector<HTMLElement>('.glasses-preview__orbit');
+    const context = container.querySelector<HTMLElement>('.glasses-preview__context');
+    expect(orbit?.hidden).toBe(true);
 
-    chat.updateGlassesPreview('CI Companion ready', 'READY / ASK');
-
-    expect(container.querySelector('.glasses-preview__brand')?.textContent)
-      .toBe('C O M P A N I O N');
-    expect(container.querySelector('.glasses-preview__content')?.textContent)
-      .toBe('CI Companion ready');
-    expect(container.querySelector('.glasses-preview__context')?.textContent)
-      .toBe('READY / ASK');
+    chat.updateGlassesPreview('Hold to ask', '');
+    expect(frame?.textContent).toBe('Hold to ask');
+    expect(orbit?.hidden).toBe(false);
+    expect(context?.hidden).toBe(true);
 
     chat.updateGlassesPreview('Memory found one note.', 'ANSWER / TARGET MEMORY');
+    expect(orbit?.hidden).toBe(true);
+    expect(context?.hidden).toBe(false);
     expect(container.querySelector('.glasses-preview__content')?.textContent)
       .toBe('Memory found one note.');
-    expect(container.querySelector('.glasses-preview__context')?.textContent)
-      .toBe('ANSWER / TARGET MEMORY');
+    expect(context?.textContent).toBe('ANSWER / TARGET MEMORY');
+
+    chat.updateGlassesPreview('Listening…', '');
+    expect(frame?.textContent).toBe('Listening…');
+    expect(orbit?.hidden).toBe(true);
+    expect(context?.hidden).toBe(true);
+
+    chat.updateGlassesPreview('Hold to ask', '');
+    chat.clearConversation();
+    expect(orbit?.hidden).toBe(true);
+    expect(frame?.textContent).toBe('Session changed');
   });
 });

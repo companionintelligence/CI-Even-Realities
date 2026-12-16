@@ -5,6 +5,7 @@
  * a microphone button for voice input.
  */
 
+import orbitUrl from '../glasses/orbit.png?inline';
 import type { StatusBar } from './StatusBar.ts';
 
 export interface ChatMessage {
@@ -33,6 +34,7 @@ export class ChatView {
   private composer: HTMLTextAreaElement;
   private sendBtn: HTMLButtonElement;
   private hintEl: HTMLElement;
+  private glassesOrbit: HTMLElement;
   private glassesPreview: HTMLElement;
   private glassesContext: HTMLElement;
   private messages: ChatMessage[] = [];
@@ -64,15 +66,17 @@ export class ChatView {
 
     const glassesFrame = document.createElement('div');
     glassesFrame.className = 'glasses-preview';
-    const glassesBrand = document.createElement('div');
-    glassesBrand.className = 'glasses-preview__brand';
-    glassesBrand.textContent = 'C O M P A N I O N';
+    this.glassesOrbit = document.createElement('div');
+    this.glassesOrbit.className = 'glasses-preview__orbit';
+    this.glassesOrbit.style.backgroundImage = `url("${orbitUrl}")`;
+    this.glassesOrbit.setAttribute('aria-hidden', 'true');
+    this.glassesOrbit.hidden = true;
     this.glassesContext = document.createElement('div');
     this.glassesContext.className = 'glasses-preview__context';
-    this.glassesContext.textContent = 'READY / ASK';
+    this.glassesContext.hidden = true;
     this.glassesPreview = document.createElement('div');
     this.glassesPreview.className = 'glasses-preview__content';
-    glassesFrame.append(glassesBrand, this.glassesContext, this.glassesPreview);
+    glassesFrame.append(this.glassesOrbit, this.glassesContext, this.glassesPreview);
 
     previewWrapper.appendChild(previewLabel);
     previewWrapper.appendChild(glassesFrame);
@@ -163,8 +167,7 @@ export class ChatView {
     this.messages = [];
     this.messagesEl.replaceChildren(this.emptyEl);
     this.emptyEl.style.display = '';
-    this.glassesPreview.textContent = '';
-    this.glassesContext.textContent = 'SESSION / RESET';
+    this.updateGlassesPreview('Session changed', '');
     this.composer.value = '';
     this.updateSendState();
     this.setStreaming(false);
@@ -206,6 +209,8 @@ export class ChatView {
 
   /** Update the glasses preview panel. */
   updateGlassesPreview(text: string, context = 'ANSWER'): void {
+    this.glassesOrbit.hidden = text !== 'Hold to ask' || context !== '';
+    this.glassesContext.hidden = !context;
     this.glassesContext.textContent = context;
     this.glassesPreview.textContent = text;
   }

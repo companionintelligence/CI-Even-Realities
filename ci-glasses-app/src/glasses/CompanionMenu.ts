@@ -49,48 +49,48 @@ export function companionMenuStatus(
   switch (action) {
     case 'today':
       return {
-        context: 'TODAY / PHONE',
-        message: 'Your next-action Widget is planned. Open Home on the phone for current connection status.',
+        context: 'Today',
+        message: 'Check your connection on the phone.',
       };
     case 'ask':
       if (capability.ask === 'route-verified') {
         return {
-          context: 'ASK / HUB ROUTE',
-          message: 'Companion Hub route checked. Hold the G2 touchbar to ask. Chat and microphone still need a live test.',
+          context: 'Ask · Hub',
+          message: 'Hold the touchbar to ask.\nRelease to send.',
         };
       }
       if (capability.ask === 'backend-reachable') {
         return {
-          context: 'ASK / ENDPOINT',
-          message: 'Backend endpoint responded. Hold the G2 touchbar to ask. A chat turn is not yet verified.',
+          context: 'Ask',
+          message: 'Hold the touchbar to ask.\nRelease to send.',
         };
       }
       return {
-        context: 'ASK / SETUP',
-        message: 'Set up and test a backend in phone Settings, then hold the G2 touchbar to ask.',
+        context: 'Ask',
+        message: 'Test your connection in phone Settings.\nThen hold the touchbar to ask.',
       };
     case 'remember':
       if (capability.ask === 'route-verified' &&
           capability.memory === 'route-advertised' &&
           selectedBackend === 'memory') {
         return {
-          context: 'REMEMBER / ROUTE',
-          message: 'Memory route is advertised. Hold the G2 touchbar to ask about your notes. Recall is not yet verified.',
+          context: 'Remember · Memory',
+          message: 'Hold to ask about your notes.\nRecall is not yet verified.',
         };
       }
       return {
-        context: 'REMEMBER / SETUP',
-        message: 'Choose Memory in phone Settings and test the Companion Hub route before asking to recall.',
+        context: 'Remember',
+        message: 'Choose Memory in phone Settings.\nThen test your connection.',
       };
     case 'go':
       return {
-        context: 'GO / PHONE',
-        message: 'Compass guidance is not connected to this HUD yet. Open Compass on your phone for navigation.',
+        context: 'Go',
+        message: 'Open Compass on your phone for directions.',
       };
     case 'agents':
       return {
-        context: 'AGENTS / TERMINAL',
-        message: 'Use the separate native Even Terminal mode for live coding. Agent status handoff is planned.',
+        context: 'Agents',
+        message: 'Open Even Terminal to code with an agent.',
       };
   }
 }

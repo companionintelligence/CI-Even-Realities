@@ -33,18 +33,26 @@ Technical details about the Even Realities G2 MicroLED display and how `GlassesR
 
 ## Display constraints
 
-The G2 display renders text in a fixed-size font. The app uses three native
-text containers: a static Companion label, a state/selected-target label, and
-a framed 528 px answer area. The answer area has a 1 px border and 10 px
-padding on each side, leaving 506 px for text within the 576 × 288 canvas.
-Only the answer area captures gestures.
-This follows the native-text approach explored in the stock-firmware
-[Glyph study](https://github.com/gabrielevierti/glyph) while preserving the
-existing Even Hub SDK renderer and its streaming path.
+The startup screen pairs one 256 × 96 px orbit with a single native
+instruction, **Hold to ask**. Long-press the G2 touchbar to speak and release
+to send. The [Glyph generator](prototypes/g2-glyph/README.md#regenerate-the-ready-artwork)
+draws the orbit ahead of time. The phone preview and the glasses share the PNG.
+
+![Orbit and Hold to ask in Even Hub simulator 0.9.5](ui/g2-orbit-simulator-095.png)
+
+[Phone preview in the same simulator](ui/g2-orbit-ask-simulator-095.png)
+
+The first status, menu selection, or answer replaces the startup screen with
+two native text slots. Short messages such as `Thinking…` leave the context
+blank. Replies put the selected target and any page count above the answer.
+The answer uses the full 528 px between the side margins, with no inner
+border or permanent brand heading. Only the main text slot captures gestures
+on either layout.
 
 | Parameter | Value |
 |---|---|
-| Usable answer width | 506 px |
+| Answer width | 528 px |
+| Width used to estimate wrapping | 506 px |
 | Font size | ~21 px |
 | Character width ratio | 0.55 (average char width / font size) |
 | Characters per line | ≈ 43 (`floor(506 / (21 × 0.55))`) |
@@ -53,7 +61,8 @@ existing Even Hub SDK renderer and its streaming path.
 These values are defined as constants in `GlassesRenderer.ts`:
 
 ```typescript
-const DISPLAY_WIDTH_PX  = 506; // card width minus border and padding
+const CARD_WIDTH_PX     = 528;
+const DISPLAY_WIDTH_PX  = 506; // Allow for wider native glyphs.
 const FONT_SIZE_PX      = 21;
 const LINES_PER_SCREEN  = 5;
 const CHARS_PER_LINE    = Math.floor(DISPLAY_WIDTH_PX / (FONT_SIZE_PX * 0.55)); // ≈ 43
@@ -70,14 +79,10 @@ route handoff after an authenticated capability check, planned Today and Go
 views, and native Even Terminal. This is not a
 physical G2 acceptance result.
 
-![Companion HUD prompt preview in the Even Hub simulator](ui/g2-hud-phone-preview.png)
-
-The second phone screenshot uses the `?screen=prompt` simulator route. Its
-approval card is synthetic and cannot authorize a real agent action. It shows
-the HUD's brand, `ACTION / REVIEW` context, and deliberate double-tap approve
-versus single-tap deny mapping. The simulator's glasses screenshot endpoint
-returns a solid green frame on both this branch and unchanged main, so the
-physical glasses layout still needs checking.
+The [earlier phone preview](ui/g2-hud-phone-preview.png) documents the
+`?screen=prompt` simulator route before the layout change. Its synthetic
+approval card cannot authorize a real agent action. On a live prompt,
+double-tap to approve or tap once to deny.
 
 The phone's Today/Ask/Remember/Go/Agents front door labels planned routes and
 native Even Terminal separately. The five-item glasses menu gives read-only
@@ -112,40 +117,26 @@ export function paginate(lines: string[], linesPerScreen: number): string[][]
 
 ### Page indicator
 
-When there are multiple pages, the last line of each page is replaced with a page indicator:
-
-```
-[1/3]
-[2/3]
-[3/3]
-```
-
-This reserves one line for navigation feedback, giving 4 lines of content per page when a response spans multiple screens.
+`showCurrentPage()` appends the page count to the context only when an answer
+spans multiple pages. All five lines remain available for the answer. The old
+layout overwrote the fifth line of each full page with the counter.
 
 ---
 
 ## Pagination
 
-### Example
+For an eleven-line answer with Memory selected, verify that lines 5 and 10
+are still readable when paging forward and back.
 
-Input text: `"The quick brown fox jumps over the lazy dog. And then the fox ran away into the forest."` (≈ 88 characters)
+| Context | Answer lines |
+|---|---|
+| `Target · MEMORY    1/3` | 1–5 |
+| `Target · MEMORY    2/3` | 6–10 |
+| `Target · MEMORY    3/3` | 11 |
 
-After word-wrap (43 chars/line):
-
-```
-Line 1: "The quick brown fox jumps over the lazy"
-Line 2: "dog. And then the fox ran away into the"
-Line 3: "forest."
-```
-
-Paginated at 5 lines/screen → 1 page (no indicator needed):
-
-```
-Screen 1:
-  The quick brown fox jumps over the lazy
-  dog. And then the fox ran away into the
-  forest.
-```
+The [renderer tests](../ci-glasses-app/src/glasses/__tests__/GlassesRenderer.test.ts)
+check that all eleven lines reach the bridge in order. Starting a new status
+clears the previous pages so a swipe cannot bring back the old answer.
 
 ---
 
@@ -157,25 +148,25 @@ The G2 communicates over BLE which has limited throughput. Sending a display upd
 - **BLE buffer overflow**
 - **Excessive battery drain**
 
-`GlassesRenderer.displayStreaming()` therefore **throttles** BLE writes:
+`Main.ts` and the renderer's standalone `displayStreaming()` helper both
+throttle intermediate updates.
 
 ```typescript
 const STREAMING_THROTTLE_MS = 150;
 ```
 
-During streaming:
-- A display update is sent **at most once every 150 ms**.
-- The **last page** of the accumulated response is shown (auto-scrolling to the most recent content).
-- A **final guaranteed update** is sent when the stream ends, showing page 1 of the full paginated response.
+In the app, `flushGlasses()` sends the accumulated response to `displayText()`,
+which starts on page 1. The standalone helper shows the most recent page
+while streaming. Both paths request a final update on page 1.
 
 After streaming completes, the user can navigate pages with ring gestures.
 
 ### Update method priority
 
-The SDK provides two methods for updating the display. `GlassesRenderer` tries the faster one first:
-
-1. **`textContainerUpgrade`** — Updates the answer for each throttled stream flush. The state label changes only when the view changes (ready, listening, answer, prompt, etc.).
-2. **`rebuildPageContainer`** — Rebuilds all three slots if an update fails (e.g. after display sleep).
+Leaving the ready screen requires one `rebuildPageContainer` to remove the
+image slot. After that, `textContainerUpgrade` updates the main text and
+only rewrites the context if it changes. A failed upgrade falls back to a
+rebuild of both text slots and the menu. Streaming never resends the orbit.
 
 ---
 
@@ -198,7 +189,7 @@ overlay and do not start or stop recording.
 ## Contextual menu
 
 The [Even Hub contextual menu](https://hub.evenrealities.com/docs/build/contextual-menu)
-is attached to the same page as the three text slots. The OS keeps its own
+is attached to both the ready and text layouts. The OS keeps its own
 Display off, Brightness, and Close items around these five Companion actions.
 The menu click is a separate `menuItemClickEvent`, so the handler returns before
 tap, double-tap, scroll, or microphone routing. Unknown menu IDs also return
@@ -207,10 +198,10 @@ turn is not replaced by menu guidance.
 
 | Item | ID | Current behavior |
 |---|---:|---|
-| Today | 101 | Says the next-action Widget is planned and points to phone Home. |
+| Today | 101 | Points to the phone for connection status. |
 | Ask | 102 | Shows the route state learned from phone Test Connection and explains the long-press voice gesture. A route check does not prove chat or STT. |
-| Remember | 103 | Gives Memory setup guidance. It only calls a route advertised when the authenticated Hub capability check passed **and** Memory is the selected target. No recall starts from a menu tap. |
-| Go | 104 | Says Compass guidance is not connected to this HUD and points to the phone. |
+| Remember | 103 | Offers the voice gesture only when the Hub advertises Memory and Memory is selected. Otherwise the wearer gets setup guidance. |
+| Go | 104 | Points to Compass on the phone for directions. |
 | Agents | 105 | Points to native Even Terminal for live coding; Companion status handoff remains planned. |
 
 `menuObject` is present on both the startup page and every fallback rebuild.
@@ -223,7 +214,7 @@ before including this slice in a beta.
 
 ### Simulator 0.9.5 check (2026-12-16)
 
-An isolated simulator 0.9.5 install loaded this branch at `cd06fe2` from a
+An isolated simulator 0.9.5 install loaded the earlier layout at `cd06fe2` from a
 local Vite server. Its automation API opened the contextual menu and selected
 each item with `context_menu`, zero to four `down` actions, then `click`.
 The WebView event log reported `menuItemClickEvent.itemID` 101, 102, 103,
@@ -241,39 +232,29 @@ previews above composite that framebuffer over black for legibility; their text
 and layout are otherwise unchanged. This simulator view does not establish
 which permanent system items a specific G2 firmware will show.
 
-### Glyph-inspired native text hierarchy
-
-The [Glyph visual study](prototypes/g2-glyph/README.md) suggested keeping the
-brand and context quieter than the answer. The main app still owns its
-Even SDK event handler and uses native text containers; it now sets text
-brightness to 3 for the brand, 2 for the context, and the default 4 for the
-answer. It retains the lightweight streamed text updates and the existing
-microphone, menu, paging, and approval routing intact. Simulator 0.9.5
-accepted the changed containers and rendered this ready card; on-glasses
-contrast remains a beta QA check.
-
-![Native ready card with Glyph-inspired text hierarchy in simulator 0.9.5](ui/g2-ready-tone-simulator-095.png)
-
 ---
 
 ## SDK display APIs
 
 ### Container initialisation
 
-Called once after the bridge is ready:
+After the bridge connects, `Main.ts` asks the renderer for a ready page.
 
 ```typescript
-const container = new CreateStartUpPageContainer({
-  containerTotalNum: 3,
-  textObject: pageText('', 'READY / ASK'),
-  menuObject: createCompanionMenu(),
-});
-await bridge.createStartUpPageContainer(container);
+const renderer = new GlassesRenderer(bridge);
+if (!await renderer.init({ ready: true })) throw new Error('G2 display unavailable');
 ```
 
-`pageText` is the renderer's internal layout helper. It puts `brand` at
-`(24,14)`, `context` at `(24,49)`, and the input-capturing `main` card at
-`(24,85)`. Exactly one slot has `isEventCapture: 1`.
+`readyPage(true)` places the image at `(160,73)` and the instruction at
+`(240,177)`. Once the page exists, `updateImageRawData` sends the PNG bytes.
+If the WebView reloads while the page still exists, the renderer uses
+`rebuildPageContainer` to replace it. If the host lacks image support or rejects the image container, the renderer
+tries `readyPage(false)` with the instruction at `(240,130)`. If only the
+image transfer fails, the existing instruction and menu stay in place.
+
+`pageText()` places the quieter context (brightness 2) at `(24,32)` and the
+answer (default brightness 4) at `(24,72)`. Both startup and rebuild paths
+set `isEventCapture: 1` on `main`.
 
 ### Text update (preferred)
 
@@ -282,7 +263,7 @@ await bridge.textContainerUpgrade(
   new TextContainerUpgrade({
     containerID: 1,
     containerName: 'main',
-    content: 'Hello, world!\n[1/2]',
+    content: 'Hello, world!',
   })
 );
 ```
@@ -292,8 +273,9 @@ await bridge.textContainerUpgrade(
 ```typescript
 await bridge.rebuildPageContainer(
   new RebuildPageContainer({
-    containerTotalNum: 3,
-    textObject: pageText('Hello, world!\n[1/2]', 'ANSWER / TARGET API'),
+    containerTotalNum: 2,
+    textObject: pageText('Hello, world!', 'Target · API'),
+    menuObject: createCompanionMenu(),
   })
 );
 ```

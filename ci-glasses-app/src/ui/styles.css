@@ -112,7 +112,7 @@ textarea:focus-visible {
 }
 
 /* ─── Splash ────────────────────────────────────────────────────────────────── */
-/* Markup is in index.html; Main.ts adds body.ready on first paint to dismiss it. */
+/* Main removes this overlay as soon as the first view is mounted. */
 
 #splash {
   position: fixed;
@@ -143,13 +143,9 @@ textarea:focus-visible {
   font-size: 11px;
   color: var(--color-text-muted);
 }
-body.ready #splash { animation: splash-out 380ms forwards; }
 @keyframes splash-pulse {
   0%, 100% { transform: scale(1);    opacity: 1;   }
   50%      { transform: scale(1.04); opacity: 0.85; }
-}
-@keyframes splash-out {
-  to { opacity: 0; visibility: hidden; }
 }
 
 /* ─── Status Bar ────────────────────────────────────────────────────────────── */
@@ -864,55 +860,47 @@ body.ready #splash { animation: splash-out 380ms forwards; }
 /* Glasses preview */
 .glasses-preview-wrapper { padding: 0 var(--pad-page) 8px; }
 .glasses-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
   background: #000; /* intentional: imitates the G2 MicroLED panel, which is pure black */
-  border: 1.5px solid var(--color-accent-dim);
+  border: 1px solid var(--color-border-hi);
   border-radius: var(--radius);
-  padding: 14px 16px 18px;
-  font-family: var(--font-mono);
+  padding: 14px 18px;
   font-size: 13px;
-  color: var(--color-accent);
-  min-height: 156px;
-  position: relative;
-  overflow: hidden;
+  color: color-mix(in srgb, var(--color-accent) 70%, lime);
+  min-height: 104px;
 }
-.glasses-preview__brand {
-  color: var(--color-accent);
-  font-size: 10px;
-  line-height: 1.5;
-  letter-spacing: 0.08em;
-  margin: 0 0 8px 2px;
+.glasses-preview__orbit {
+  align-self: center;
+  width: min(48%, 176px);
+  aspect-ratio: 8 / 3;
+  /* Tint the HUD's grayscale pixels while preserving the black background. */
+  background-color: color-mix(in srgb, lime 65%, var(--color-accent));
+  background-blend-mode: multiply;
+  background-size: 100% 100%;
+  filter: brightness(1.2);
 }
 .glasses-preview__context {
-  color: var(--color-accent-dim);
+  color: color-mix(in srgb, currentColor 72%, black);
+  font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.5;
   letter-spacing: 0.1em;
-  margin: 0 0 8px 2px;
   text-transform: uppercase;
 }
 .glasses-preview__content {
-  min-height: 94px;
-  border: 1px solid var(--color-accent-dim);
-  border-radius: 8px;
-  padding: 10px;
+  max-height: 9em;
+  overflow-y: auto;
   white-space: pre-wrap;
-  word-break: break-word;
-  line-height: 1.55;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
   text-shadow: 0 0 4px var(--color-accent-glow);
 }
-.glasses-preview::before {
-  /* Subtle scan-line overlay for that CRT/MicroLED feel */
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    180deg,
-    rgba(255,255,255,0.02) 0px,
-    rgba(255,255,255,0.02) 1px,
-    transparent 1px,
-    transparent 3px
-  );
-  pointer-events: none;
+.glasses-preview__context[hidden] + .glasses-preview__content {
+  text-align: center;
+  font-weight: 500;
 }
 .glasses-preview__label {
   display: flex;
