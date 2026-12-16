@@ -52,7 +52,7 @@ const OMITTED = '[Private content omitted]';
 // Also suppress recognisable credentials pasted into user or assistant text.
 const PRIVATE_TEXT = [
   /\bbearer\s+[\w+/.-]+|\bbasic\s+[\w+/]{16,}={0,2}/i,
-  /(?:authorization|cookie|password|passwd|api[-_ ]?key|secret|token|code_verifier)["']?\s*[:=]/i,
+  /(?:authorization|cookie|password|passwd|api[-_ ]?key|secret|token|code_verifier)["']?\s*(?:[:=]|\bis\b)/i,
   /\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|eyJ[\w-]+\.)[\w-]+/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----|data:audio\//i,
   /[?&](?:code|signature|key|session|auth)=/i,
@@ -87,11 +87,28 @@ function summary(entry: Entry): Summary {
  */
 export class ConversationArchive {
   private readonly entries = new Map<string, Entry>();
+  private expiry?: NodeJS.Timeout;
+
+  // One timer per archive. A stream can move the next deadline later, so
+  // recheck timestamps on wakeup without capturing individual conversations.
+  private scheduleExpiry(): void {
+    if (this.expiry || this.entries.size === 0) return;
+    const oldest = Math.min(...Array.from(this.entries.values(), entry => entry.updatedAt));
+    this.expiry = setTimeout(() => {
+      this.expiry = undefined;
+      this.prune();
+      this.scheduleExpiry();
+    }, Math.max(1, oldest + IDLE_MS - Date.now())).unref();
+  }
 
   private prune(): void {
     const cutoff = Date.now() - IDLE_MS;
     for (const [id, entry] of this.entries) {
       if (entry.updatedAt <= cutoff) this.entries.delete(id);
+    }
+    if (this.entries.size === 0 && this.expiry) {
+      clearTimeout(this.expiry);
+      this.expiry = undefined;
     }
   }
 
@@ -99,6 +116,7 @@ export class ConversationArchive {
     entry.updatedAt = Date.now();
     this.entries.delete(entry.id);
     this.entries.set(entry.id, entry);
+    this.scheduleExpiry();
   }
 
   list(auth: Access): { conversations: Summary[] } {
@@ -173,7 +191,7 @@ export class ConversationArchive {
       const entry = this.entries.get(id);
       if (!entry || entry.generation !== generation || entry.status !== 'active') return;
       if (entry.updatedAt <= Date.now() - IDLE_MS) {
-        this.entries.delete(id);
+        this.prune();
         return;
       }
       if (status === 'active') {

@@ -169,13 +169,28 @@ describe('Portal conversation archive', () => {
     expect(JSON.stringify(result)).not.toMatch(/credential|hidden|authorization|other-private-value/);
   });
 
+  it('omits spoken credentials from titles and messages, including streamed replies', () => {
+    const archive = new ConversationArchive();
+    const turn = archive.begin(owner, {
+      ...input, messages: [{ role: 'user', content: 'My password is an example' }],
+    });
+    turn.append('Your API key i');
+    turn.append('s another example');
+    turn.complete();
+    expect(archive.list(owner).conversations[0]?.title).toBe('[Private content omitted]');
+    const messages = archive.detail(owner, input.sessionId)!.conversation.messages;
+    expect(messages.map(m => m.content)).toEqual(['[Private content omitted]', '[Private content omitted]']);
+  });
+
   it('orders by last activity, limits content and evicts whole turns and old conversations', () => {
+    vi.useFakeTimers();
     const archive = new ConversationArchive();
     const active = archive.begin(owner, input);
     for (let i = 0; i < 40; i++) {
       archive.begin(owner, { ...input, sessionId: 'h-' + i }).complete();
     }
     expect(archive.list(owner).conversations).toHaveLength(32);
+    expect(vi.getTimerCount()).toBe(1);
     expect(archive.detail(owner, 'h-0')).toBeUndefined();
     expect(archive.list(owner).conversations[0]?.id).toBe('h-39');
     active.append('Still active');
@@ -197,12 +212,34 @@ describe('Portal conversation archive', () => {
     expect(result.messages.every(message => message.content.length === 4096)).toBe(true);
   });
 
+  it('drops idle entries without another request and stops the timer when empty', () => {
+    vi.useFakeTimers();
+    const archive = new ConversationArchive();
+    const hour = 60 * 60 * 1000;
+    const streaming = archive.begin(owner, input);
+    archive.begin(owner, { ...input, sessionId: 'done' }).complete();
+    vi.advanceTimersByTime(500);
+    streaming.append('A later reply');
+    expect(vi.getTimerCount()).toBe(1);
+    // Inspect storage directly since the public read methods also prune on access.
+    const entries = archive['entries'];
+    vi.advanceTimersByTime(hour - 501);
+    expect(entries.size).toBe(2);
+    vi.advanceTimersByTime(1);
+    expect([...entries.keys()]).toEqual([input.sessionId]);
+    vi.advanceTimersByTime(500);
+    expect(entries.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('expires idle conversations without allowing late writes to a reused ID', () => {
     vi.useFakeTimers();
     const archive = new ConversationArchive();
     const old = archive.begin(owner, input);
-    vi.advanceTimersByTime(60 * 60 * 1000);
+    // A delayed timer must not let a stale callback extend the retention period.
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
     old.append('late callback');
+    expect(vi.getTimerCount()).toBe(0);
     expect(archive.list(owner).conversations).toEqual([]);
     archive.begin(other, input).complete();
     old.append('wrong user');
