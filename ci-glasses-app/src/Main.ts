@@ -22,7 +22,6 @@ import './ui/styles.css';
 
 import {
   waitForEvenAppBridge,
-  OsEventTypeList,
   AudioInputSource,
 } from '@evenrealities/even_hub_sdk';
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
@@ -34,6 +33,7 @@ import { MicCapture } from './audio/MicCapture.ts';
 import { TTSPlayer } from './audio/TTSPlayer.ts';
 import { WhisperSTT } from './stt/WhisperSTT.ts';
 import { GlassesRenderer } from './glasses/GlassesRenderer.ts';
+import { glassesInputAction, glassesMicAction } from './glasses/InputRouting.ts';
 import { submitPromptDecision } from './glasses/PromptDecision.ts';
 import { handleRootDoubleTap } from './glasses/RootGesture.ts';
 import { StatusBar } from './ui/StatusBar.ts';
@@ -265,18 +265,14 @@ async function main(): Promise<void> {
 
     // ── Ring / touchbar gesture handling ──────────────────────────────────
     bridge.onEvenHubEvent(async (event) => {
-      const listEvt = event.listEvent;
-      const textEvt = event.textEvent;
-      const sysEvt = event.sysEvent;
+      const inputAction = glassesInputAction(event);
+      const micAction = glassesMicAction(event);
 
       // Tap (click) — DENY active prompt if one is showing, else next page.
       // Deny on single-tap is deliberate: an accidental brush of the touchbar
       // must never approve an agent action (e.g. a Bash command). A denial is
       // recoverable — the agent can simply re-ask.
-      if (
-        listEvt?.eventType === OsEventTypeList.CLICK_EVENT ||
-        textEvt?.eventType === OsEventTypeList.CLICK_EVENT
-      ) {
+      if (inputAction === 'click') {
         if (activePrompt) {
           await respondToPrompt(activePrompt.denyOption, '🚫 Denied');
         } else {
@@ -286,52 +282,30 @@ async function main(): Promise<void> {
 
       // Double-click — APPROVE an active prompt with a deliberate gesture;
       // otherwise open the Even Hub system exit confirmation on the root page.
-      if (
-        listEvt?.eventType === OsEventTypeList.DOUBLE_CLICK_EVENT ||
-        textEvt?.eventType === OsEventTypeList.DOUBLE_CLICK_EVENT
-      ) {
+      if (inputAction === 'doubleClick') {
         await handleRootDoubleTap(activeBridge, activePrompt, (optionId) =>
           respondToPrompt(optionId, '✅ Approved')
         );
       }
 
       // Scroll up → previous page
-      if (
-        listEvt?.eventType === OsEventTypeList.SCROLL_TOP_EVENT
-      ) {
+      if (inputAction === 'scrollUp') {
         await renderer?.prevPage();
       }
 
       // Scroll down → next page
-      if (
-        listEvt?.eventType === OsEventTypeList.SCROLL_BOTTOM_EVENT
-      ) {
+      if (inputAction === 'scrollDown') {
         await renderer?.nextPage();
       }
 
-      // Long-press start → begin recording. SDK ≥0.0.16 reports this natively
-      // via LONG_PRESS_EVENT; FOREGROUND_ENTER_EVENT is kept as a fallback for
-      // firmware/simulator paths that still route the gesture that way (see
-      // notes/even-realities-resources.md — simulator vs. hardware event
-      // routing quirks). handleMicStart() is idempotent, so if both fire for
-      // the same physical press this is a harmless no-op the second time.
-      if (
-        sysEvt?.eventType === OsEventTypeList.LONG_PRESS_EVENT ||
-        textEvt?.eventType === OsEventTypeList.LONG_PRESS_EVENT ||
-        sysEvt?.eventType === OsEventTypeList.FOREGROUND_ENTER_EVENT ||
-        textEvt?.eventType === OsEventTypeList.FOREGROUND_ENTER_EVENT
-      ) {
+      // Only a native long-press starts G2 capture. Foreground events also
+      // fire when the OS menu opens/closes and must not activate the mic.
+      if (micAction === 'start') {
         await handleMicStart('glasses');
       }
 
-      // Long-press release → stop recording. Same native-first, foreground
-      // fallback pairing as the start event above.
-      if (
-        sysEvt?.eventType === OsEventTypeList.LONG_PRESS_RELEASE_EVENT ||
-        textEvt?.eventType === OsEventTypeList.LONG_PRESS_RELEASE_EVENT ||
-        sysEvt?.eventType === OsEventTypeList.FOREGROUND_EXIT_EVENT ||
-        textEvt?.eventType === OsEventTypeList.FOREGROUND_EXIT_EVENT
-      ) {
+      // The paired release stops only glasses capture.
+      if (micAction === 'stop') {
         await handleMicStop('glasses');
       }
     });

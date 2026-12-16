@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
 import {
   StartUpPageCreateResult,
+  CreateStartUpPageContainer,
+  RebuildPageContainer,
   TextContainerUpgrade,
 } from '@evenrealities/even_hub_sdk';
 import { GlassesRenderer, wordWrap, paginate } from '../GlassesRenderer.ts';
@@ -9,13 +11,31 @@ import { GlassesRenderer, wordWrap, paginate } from '../GlassesRenderer.ts';
 /** Minimal fake Even Hub bridge capturing text sent to the display. */
 function makeFakeBridge() {
   const textContainerUpgrade = vi.fn(async (_u: TextContainerUpgrade) => true);
+  const createStartUpPageContainer = vi.fn(async (_p: CreateStartUpPageContainer) => StartUpPageCreateResult.success);
+  const rebuildPageContainer = vi.fn(async (_p: RebuildPageContainer) => true);
   const bridge = {
-    createStartUpPageContainer: vi.fn(async () => StartUpPageCreateResult.success),
+    createStartUpPageContainer,
     textContainerUpgrade,
-    rebuildPageContainer: vi.fn(async () => true),
+    rebuildPageContainer,
   } as unknown as EvenAppBridge;
-  return { bridge, textContainerUpgrade };
+  return { bridge, textContainerUpgrade, createStartUpPageContainer, rebuildPageContainer };
 }
+
+describe('input capture', () => {
+  it('captures input on the startup text page and on a fallback rebuild', async () => {
+    const { bridge, textContainerUpgrade, createStartUpPageContainer, rebuildPageContainer } = makeFakeBridge();
+    const renderer = new GlassesRenderer(bridge);
+
+    await renderer.init();
+    expect(createStartUpPageContainer.mock.calls[0][0].textObject?.[0]?.isEventCapture).toBe(1);
+    expect(createStartUpPageContainer.mock.calls[0][0].textObject?.[0]?.height).toBe(288);
+
+    textContainerUpgrade.mockResolvedValue(false);
+    await renderer.displayText('hello');
+    expect(rebuildPageContainer.mock.calls[0][0].textObject?.[0]?.isEventCapture).toBe(1);
+    expect(rebuildPageContainer.mock.calls[0][0].textObject?.[0]?.height).toBe(288);
+  });
+});
 
 describe('displayPromptCard', () => {
   it('renders the safety-inverted footer: double-tap approves, single tap denies', async () => {
