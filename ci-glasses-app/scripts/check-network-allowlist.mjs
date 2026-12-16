@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 export const PORTAL_ORIGIN = 'https://hub.ci.computer';
 export const DEV_PORTAL_ORIGIN = 'https://hub.companionintelligence.com';
-const PORTAL_ORIGINS = new Set([PORTAL_ORIGIN, DEV_PORTAL_ORIGIN]);
+export const STAGING_PORTAL_ORIGIN = 'https://hub.companionintel.com';
+const PORTAL_ORIGINS = new Set([PORTAL_ORIGIN, DEV_PORTAL_ORIGIN, STAGING_PORTAL_ORIGIN]);
 
 export function checkNetworkAllowlist(manifest, requireBridge = false) {
   const permissions = Array.isArray(manifest.permissions) ? manifest.permissions : [];
