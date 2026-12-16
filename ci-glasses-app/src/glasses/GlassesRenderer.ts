@@ -5,7 +5,7 @@
  * it to the glasses via the Even Hub SDK.
  *
  * G2 display constraints:
- *  - Usable text width: 488 px
+ *  - Usable answer width: 506 px inside a native framed container
  *  - Font size: ~21 px (monospace-equivalent)
  *  - Lines per screen: 5
  *  - Display canvas: 576×288 MicroLED (green on black)
@@ -20,7 +20,9 @@ import {
   StartUpPageCreateResult,
 } from '@evenrealities/even_hub_sdk';
 
-const DISPLAY_WIDTH_PX = 488;
+const CARD_WIDTH_PX = 528;
+const CARD_INSET_PX = 11; // 10 px padding + 1 px border on each side
+const DISPLAY_WIDTH_PX = CARD_WIDTH_PX - CARD_INSET_PX * 2;
 const DISPLAY_HEIGHT_PX = 288;
 const FONT_SIZE_PX = 21;
 const LINES_PER_SCREEN = 5;
@@ -44,8 +46,41 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Container IDs
+// Native text slots, following the stock-firmware Glyph study: a fixed label
+// stays in place while only the answer slot changes over BLE. The label never
+// captures input; the answer remains the single capture target for gestures.
+const HEADER_CONTAINER_ID = 2;
 const TEXT_CONTAINER_ID = 1;
+const HEADER_TEXT = 'C O M P A N I O N';
+
+function pageText(content: string): TextContainerProperty[] {
+  return [
+    new TextContainerProperty({
+      containerID: HEADER_CONTAINER_ID,
+      containerName: 'brand',
+      xPosition: 24,
+      yPosition: 14,
+      width: CARD_WIDTH_PX,
+      height: 30,
+      isEventCapture: 0,
+      content: HEADER_TEXT,
+    }),
+    new TextContainerProperty({
+      containerID: TEXT_CONTAINER_ID,
+      containerName: 'main',
+      xPosition: 24,
+      yPosition: 52,
+      width: CARD_WIDTH_PX,
+      height: DISPLAY_HEIGHT_PX - 72,
+      borderWidth: 1,
+      borderColor: 5,
+      borderRadius: 8,
+      paddingLength: 10,
+      isEventCapture: 1,
+      content,
+    }),
+  ];
+}
 
 export class GlassesRenderer {
   private pages: string[][] = [];
@@ -61,19 +96,8 @@ export class GlassesRenderer {
     if (this.initialized) return true;
 
     const container = new CreateStartUpPageContainer({
-      containerTotalNum: 1,
-      textObject: [
-        new TextContainerProperty({
-          containerID: TEXT_CONTAINER_ID,
-          containerName: 'main',
-          xPosition: 0,
-          yPosition: 0,
-          width: DISPLAY_WIDTH_PX,
-          height: DISPLAY_HEIGHT_PX,
-          isEventCapture: 1,
-          content: '',
-        }),
-      ],
+      containerTotalNum: 2,
+      textObject: pageText(''),
     });
 
     const result = await this.bridge.createStartUpPageContainer(container);
@@ -258,19 +282,8 @@ export class GlassesRenderer {
     if (ok) return true;
 
     const container = new RebuildPageContainer({
-      containerTotalNum: 1,
-      textObject: [
-        new TextContainerProperty({
-          containerID: TEXT_CONTAINER_ID,
-          containerName: 'main',
-          xPosition: 0,
-          yPosition: 0,
-          width: DISPLAY_WIDTH_PX,
-          height: DISPLAY_HEIGHT_PX,
-          isEventCapture: 1,
-          content: text,
-        }),
-      ],
+      containerTotalNum: 2,
+      textObject: pageText(text),
     });
     return this.bridge.rebuildPageContainer(container);
   }

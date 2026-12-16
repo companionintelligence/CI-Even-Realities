@@ -64,14 +64,19 @@ export class ChatView {
 
     const previewLabel = document.createElement('div');
     previewLabel.className = 'glasses-preview__label';
-    previewLabel.textContent = 'Glasses display';
+    previewLabel.textContent = 'Glasses preview';
 
+    const glassesFrame = document.createElement('div');
+    glassesFrame.className = 'glasses-preview';
+    const glassesBrand = document.createElement('div');
+    glassesBrand.className = 'glasses-preview__brand';
+    glassesBrand.textContent = 'C O M P A N I O N';
     this.glassesPreview = document.createElement('div');
-    this.glassesPreview.className = 'glasses-preview';
-    this.glassesPreview.textContent = '';
+    this.glassesPreview.className = 'glasses-preview__content';
+    glassesFrame.append(glassesBrand, this.glassesPreview);
 
     previewWrapper.appendChild(previewLabel);
-    previewWrapper.appendChild(this.glassesPreview);
+    previewWrapper.appendChild(glassesFrame);
 
     const controls = document.createElement('div');
     controls.className = 'chat-view__controls';

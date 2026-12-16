@@ -636,17 +636,30 @@ body.ready #splash { animation: splash-out 380ms forwards; }
   background: #000; /* intentional: imitates the G2 MicroLED panel, which is pure black */
   border: 1.5px solid var(--color-accent-dim);
   border-radius: var(--radius);
-  padding: 14px 16px;
+  padding: 14px 16px 18px;
   font-family: var(--font-mono);
   font-size: 13px;
   color: var(--color-accent);
-  min-height: 124px;
+  min-height: 156px;
+  position: relative;
+  overflow: hidden;
+}
+.glasses-preview__brand {
+  color: var(--color-accent);
+  font-size: 10px;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  margin: 0 0 10px 2px;
+}
+.glasses-preview__content {
+  min-height: 94px;
+  border: 1px solid var(--color-accent-dim);
+  border-radius: 8px;
+  padding: 10px;
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.55;
   text-shadow: 0 0 4px var(--color-accent-glow);
-  position: relative;
-  overflow: hidden;
 }
 .glasses-preview::before {
   /* Subtle scan-line overlay for that CRT/MicroLED feel */

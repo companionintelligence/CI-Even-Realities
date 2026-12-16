@@ -27,13 +27,39 @@ describe('input capture', () => {
     const renderer = new GlassesRenderer(bridge);
 
     await renderer.init();
-    expect(createStartUpPageContainer.mock.calls[0][0].textObject?.[0]?.isEventCapture).toBe(1);
-    expect(createStartUpPageContainer.mock.calls[0][0].textObject?.[0]?.height).toBe(288);
+    const initial = createStartUpPageContainer.mock.calls[0][0];
+    expect(initial.containerTotalNum).toBe(2);
+    expect(initial.textObject?.filter((part) => part.isEventCapture === 1)).toHaveLength(1);
+    expect(initial.textObject?.find((part) => part.containerName === 'main')).toMatchObject({
+      isEventCapture: 1,
+      borderWidth: 1,
+      paddingLength: 10,
+    });
+    expect(initial.textObject?.find((part) => part.containerName === 'brand')).toMatchObject({
+      content: 'C O M P A N I O N',
+      isEventCapture: 0,
+    });
 
     textContainerUpgrade.mockResolvedValue(false);
     await renderer.displayText('hello');
-    expect(rebuildPageContainer.mock.calls[0][0].textObject?.[0]?.isEventCapture).toBe(1);
-    expect(rebuildPageContainer.mock.calls[0][0].textObject?.[0]?.height).toBe(288);
+    const rebuilt = rebuildPageContainer.mock.calls[0][0];
+    expect(rebuilt.containerTotalNum).toBe(2);
+    expect(rebuilt.textObject?.filter((part) => part.isEventCapture === 1)).toHaveLength(1);
+    expect(rebuilt.textObject?.find((part) => part.containerName === 'main')?.content).toBe('hello');
+  });
+
+  it('updates only the answer slot after startup', async () => {
+    const { bridge, textContainerUpgrade, rebuildPageContainer } = makeFakeBridge();
+    const renderer = new GlassesRenderer(bridge);
+    await renderer.init();
+    await renderer.displayText('A concise answer.');
+
+    expect(textContainerUpgrade).toHaveBeenCalledWith(expect.objectContaining({
+      containerID: 1,
+      containerName: 'main',
+      content: 'A concise answer.',
+    }));
+    expect(rebuildPageContainer).not.toHaveBeenCalled();
   });
 });
 

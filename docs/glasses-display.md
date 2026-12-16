@@ -32,27 +32,38 @@ Technical details about the Even Realities G2 MicroLED display and how `GlassesR
 
 ## Display constraints
 
-The G2 display renders text in a fixed-size font. The app uses a 488 px text
-container within the 576 × 288 canvas:
+The G2 display renders text in a fixed-size font. The app uses two native text
+containers: a static Companion label and a framed 528 px answer area. The
+answer area has a 1 px border and 10 px padding on each side, leaving 506 px
+for text within the 576 × 288 canvas. Only the answer area captures gestures.
+This follows the native-text approach explored in the stock-firmware
+[Glyph study](https://github.com/gabrielevierti/glyph) while preserving the
+existing Even Hub SDK renderer and its streaming path.
 
 | Parameter | Value |
 |---|---|
-| Usable text width | 488 px |
+| Usable answer width | 506 px |
 | Font size | ~21 px |
 | Character width ratio | 0.55 (average char width / font size) |
-| Characters per line | ≈ 42 (`floor(488 / (21 × 0.55))`) |
+| Characters per line | ≈ 43 (`floor(506 / (21 × 0.55))`) |
 | Lines per screen | 5 |
 
 These values are defined as constants in `GlassesRenderer.ts`:
 
 ```typescript
-const DISPLAY_WIDTH_PX  = 488;
+const DISPLAY_WIDTH_PX  = 506; // card width minus border and padding
 const FONT_SIZE_PX      = 21;
 const LINES_PER_SCREEN  = 5;
-const CHARS_PER_LINE    = Math.floor(DISPLAY_WIDTH_PX / (FONT_SIZE_PX * 0.55)); // ≈ 42
+const CHARS_PER_LINE    = Math.floor(DISPLAY_WIDTH_PX / (FONT_SIZE_PX * 0.55)); // ≈ 43
 ```
 
-> **Note:** The character count is an empirical approximation. The G2 uses a proportional-ish rendering that varies by character. 42 characters per line is a conservative estimate to avoid unexpected wrapping.
+> **Note:** The character count is an empirical approximation. The G2 uses a proportional font that varies by character. Verify long answers and prompt cards on the actual glasses before shipping.
+
+![Companion HUD phone preview in the Even Hub simulator](ui/g2-hud-phone-preview.png)
+
+The image shows the **phone WebView preview** in the desktop Even Hub
+simulator. The preview card is empty until the phone receives a reply; this is
+not a photograph of the glasses or a physical-device acceptance result.
 
 ---
 
@@ -101,7 +112,7 @@ This reserves one line for navigation feedback, giving 4 lines of content per pa
 
 Input text: `"The quick brown fox jumps over the lazy dog. And then the fox ran away into the forest."` (≈ 88 characters)
 
-After word-wrap (42 chars/line):
+After word-wrap (43 chars/line):
 
 ```
 Line 1: "The quick brown fox jumps over the lazy"
