@@ -136,10 +136,12 @@ export function withMemoryAugment(
         method: 'POST',
         headers,
         body: JSON.stringify({
-          session_id: sessionId,
-          user,
-          assistant,
-          source: 'ci-glasses',
+          sessionId,
+          platform: 'even-g2',
+          messages: [
+            { role: 'user', content: user },
+            { role: 'assistant', content: assistant },
+          ],
         }),
       },
       timeoutMs
