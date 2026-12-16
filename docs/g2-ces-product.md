@@ -99,7 +99,7 @@ or explicit map-pin handoff before claiming G2 guidance.
 | Surface | Credential | Required check |
 |---|---|---|
 | Foreground Plugin | Portal `ci-even` bearer; legacy local key only in explicit local setup | Gateway verifies issuer, audience, owner, route, and session principal |
-| Today Widget | Short-lived binding code entered through Plugin settings, then backend association | Authenticate the code on each data request; treat `X-EvenHub-Recipient-Id` only as a notification routing key |
+| Today Widget | Revocable account binding code saved through Plugin settings, then backend association | Validate the mapped code on each data request; treat `X-EvenHub-Recipient-Id` only as a notification routing key |
 | Notifications | Same installed Widget binding; separate HTTPS POST poll | Keep per-owner queue, idempotent ACK, expiry, and sparse on-HUD content |
 | Even Terminal | Native paired host token | Keep token and approval flow inside Terminal; correlate summarized agent status only through an authorized Hub event |
 | Even AI Custom Agent | Separate strong connection bearer | Implement `GET /v1/models`, nonstream `POST /v1/chat/completions`, and persistent per-connection session before advertising compatibility |
