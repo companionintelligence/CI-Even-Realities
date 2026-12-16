@@ -238,7 +238,9 @@ async function main(): Promise<void> {
     renderer = new GlassesRenderer(bridge);
     await renderer.init();
 
-    await renderer.showStatus('CI Companion ready');
+    const readyStatus = 'CI Companion ready';
+    await renderer.showStatus(readyStatus);
+    chatView.updateGlassesPreview(readyStatus);
 
     // `?screen=prompt` — render a synthetic permission_prompt card so the
     // simulator can capture portal screenshots. Disabled in production by
@@ -312,6 +314,7 @@ async function main(): Promise<void> {
   } catch (err) {
     console.warn('Even Hub bridge not available — running in browser mode', err);
     statusBar.setStatus('disconnected');
+    chatView.updateGlassesPreview('Glasses not connected');
   }
 
   // ── Voice pipeline ────────────────────────────────────────────────────────

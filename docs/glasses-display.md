@@ -62,8 +62,9 @@ const CHARS_PER_LINE    = Math.floor(DISPLAY_WIDTH_PX / (FONT_SIZE_PX * 0.55)); 
 ![Companion HUD phone preview in the Even Hub simulator](ui/g2-hud-phone-preview.png)
 
 The image shows the **phone WebView preview** in the desktop Even Hub
-simulator. The preview card is empty until the phone receives a reply; this is
-not a photograph of the glasses or a physical-device acceptance result.
+simulator. The ready text appears after the renderer sends that same status to
+the simulated G2. This is not a photograph of the glasses or a
+physical-device acceptance result.
 
 ---
 
