@@ -65,9 +65,41 @@ path. See [CI-Engineering #564](https://github.com/companionintelligence/CI-Engi
 
 Dynamic per-Hub addresses cannot fit a single static Even whitelist. A public
 CI Companion release needs one stable HTTPS first-party glasses gateway that
-routes by a verified Portal owner, with per-owner Hub pairing, scoped upstream
-access, WebView CORS, audio size/rate limits, and revocation. A deployment to
-`er.ci.computer` would misuse the setup Worker: it has no private Hub route.
-Reserve DNS, build and verify that gateway, then whitelist its exact origin in
-the public EHPK. Keep the existing browser's arbitrary-backend setup flow
-separate from what a packaged app can promise until this gateway exists.
+routes by a verified Portal owner. A deployment to `er.ci.computer` would
+misuse the setup Worker: it has no private Hub route. Reserve and verify a new
+origin before placing it in a public EHPK.
+
+### Gateway contract
+
+- **Ingress:** Serve `/healthz`, `/v1/capabilities`,
+  `/v1/chat/completions`, `/v1/audio/transcriptions`, and the session action
+  paths used by the app over one stable TLS origin. Preserve chat SSE and
+  cancellation semantics. Keep `/healthz` a liveness check only.
+- **Identity:** Verify each Portal JWT signature against the issuer's JWKS,
+  require the exact `ci-even` audience and expiry, and derive the owner key
+  from the verified `sub`. Reject missing or invalid tokens before selecting
+  an upstream. Do not trust owner IDs, backend URLs, or forwarded identity
+  headers supplied by the phone.
+- **Pairing:** Store a server-side mapping from that owner key to one enabled
+  Hub connection established by a separate owner-authorized pairing flow.
+  The Hub initiates or authenticates its private connection; the public
+  gateway never accepts a phone-provided target address or acts as an open
+  proxy. Disabled or offline pairings fail closed. The Hub still verifies
+  the owner token and allowed target kinds before invoking an adapter.
+- **WebView and media:** Permit only observed packaged WebView origins in
+  CORS, with `Authorization` and `Content-Type` and only required methods.
+  Limit speech upload bytes and request rate, bound upstream timeouts, and
+  avoid recording access tokens, audio, or chat bodies in gateway logs.
+  Keep coding CLI routes excluded from Portal tokens unless the owner
+  explicitly enables them with a separate permission policy.
+- **Revocation and isolation:** Removing a pairing immediately stops routing
+  for that owner. A request cannot fall back to another owner's Hub or to a
+  shared development backend. Return a clear unavailable response when the
+  paired Hub is offline, without exposing its private address.
+
+Before release, verify DNS, certificate, and all three protected paths from
+the phone's Even WebView, then run the preflight with the same exact origin and
+an owner token. Test a wrong-owner token, offline/revoked pairing, speech
+upload limits, chat SSE, and a named G2 beta build. Keep the browser's
+arbitrary-backend setup flow separate from what a packaged app can promise
+until this gateway exists.
