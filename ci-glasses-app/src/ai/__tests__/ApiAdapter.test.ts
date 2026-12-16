@@ -197,6 +197,17 @@ describe('ApiAdapter', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it('does not send a signed-out chat payload with a saved API key in OIDC mode', async () => {
+      const provider: TokenProvider = { kind: 'oidc', getBearer: vi.fn(async () => undefined) };
+      const adapter = new ApiAdapter({
+        ...BASE_CONFIG, baseUrl: 'https://bridge.example.test', backendKind: 'auto',
+        authMode: 'oidc', apiKey: 'saved-static-key',
+      }, provider);
+      await expect(collect(adapter.sendMessage('private request after sign-out')))
+        .rejects.toThrow(/sign-in is required/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it('authenticates and refreshes a health check protected by Hub login', async () => {
       let bearer = 'expired';
       const provider: TokenProvider = {

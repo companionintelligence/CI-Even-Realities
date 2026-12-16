@@ -22,6 +22,7 @@ export interface Identity {
 }
 
 const TOKENS_KEY = 'ci-oidc-tokens';
+const LOGOUT_KEY = 'ci-oidc-logout-marker';
 /** Refresh this many ms before the hard expiry to avoid edge races. */
 const REFRESH_SKEW_MS = 60_000;
 
@@ -31,12 +32,18 @@ export class AuthStore {
   private loaded = false;
   private refreshInFlight?: { epoch: number; id: symbol; promise: Promise<string | undefined> };
   private sessionEpoch = 0;
+  private storageGeneration = 0;
   private storageMutation: Promise<void> = Promise.resolve();
+  private readonly storages = new Set<StoragePort>();
+  private readonly anchorStorage: StoragePort;
 
   constructor(
     private client: OidcClient,
     private storage: StoragePort
-  ) {}
+  ) {
+    this.anchorStorage = storage;
+    this.storages.add(storage);
+  }
 
   /**
    * Point the store at a different backing store. If a session is already
@@ -45,14 +52,42 @@ export class AuthStore {
    * a previous run after starting on localStorage.
    */
   async useStorage(storage: StoragePort): Promise<void> {
-    await this.storageMutation;
-    if (this.tokens && !this.matchesCurrentConfig(this.tokens)) {
+    const previous = this.storage;
+    const epoch = this.sessionEpoch;
+    const generation = ++this.storageGeneration;
+    this.storages.add(storage);
+    try {
+      await this.enqueueStorage(async () => {
+        if (epoch !== this.sessionEpoch || generation !== this.storageGeneration) return;
+        const current = this.tokens;
+        if (current && !this.matchesCurrentConfig(current)) {
+          throw new Error('Saved Companion session no longer matches sign-in settings.');
+        }
+        if (current && storage !== previous) {
+          const value = JSON.stringify(current);
+          await storage.set(TOKENS_KEY, value);
+          if (await storage.get(TOKENS_KEY) !== value) {
+            throw new Error('Could not verify Companion session storage migration.');
+          }
+        }
+        if (epoch !== this.sessionEpoch || generation !== this.storageGeneration) {
+          if (storage !== previous) await storage.remove(TOKENS_KEY);
+          return;
+        }
+        this.storage = storage;
+        if (storage !== previous) {
+          await previous.remove(TOKENS_KEY);
+          if (await previous.get(TOKENS_KEY)) {
+            throw new Error('Could not clear the previous Companion session store.');
+          }
+        }
+      });
+    } catch (error) {
       await this.clearSession();
+      throw error;
     }
-    this.storage = storage;
-    if (this.tokens) {
-      await this.persist();
-    } else {
+    if (epoch !== this.sessionEpoch || generation !== this.storageGeneration) return;
+    if (!this.tokens) {
       this.loaded = false;
       await this.load();
     }
@@ -61,12 +96,21 @@ export class AuthStore {
   /** Load persisted tokens (idempotent). */
   async load(): Promise<void> {
     if (this.loaded) return;
+    const generation = this.storageGeneration;
+    const epoch = this.sessionEpoch;
     await this.storageMutation;
     if (this.loaded) return;
     const storage = this.storage;
+    const signedOut = await this.anchorStorage.get(LOGOUT_KEY);
     const raw = await storage.get(TOKENS_KEY);
-    if (storage !== this.storage) return;
+    if (storage !== this.storage ||
+        generation !== this.storageGeneration ||
+        epoch !== this.sessionEpoch) return;
     this.loaded = true;
+    if (signedOut) {
+      await this.clearSession();
+      return;
+    }
     if (!raw) return;
     let parsed: TokenSet;
     try {
@@ -95,6 +139,10 @@ export class AuthStore {
     return { ...this.identity };
   }
 
+  getSessionEpoch(): number {
+    return this.sessionEpoch;
+  }
+
   /** Clear an old session as soon as issuer or client settings change. */
   async invalidateForCurrentConfig(): Promise<void> {
     if (this.tokens && !this.matchesCurrentConfig(this.tokens)) {
@@ -114,6 +162,19 @@ export class AuthStore {
     this.loaded = true;
     this.deriveIdentity();
     await this.persist();
+    if (epoch !== this.sessionEpoch || !this.matchesCurrentConfig(tokens)) {
+      await this.invalidateForCurrentConfig();
+      throw new Error('Sign-in settings changed. Start sign-in again.');
+    }
+    try {
+      await this.enqueueStorage(() => this.anchorStorage.remove(LOGOUT_KEY));
+      if (await this.anchorStorage.get(LOGOUT_KEY)) {
+        throw new Error('Logout marker remains in storage.');
+      }
+    } catch {
+      await this.clearSession();
+      throw new Error('Could not clear the previous Companion sign-out marker.');
+    }
     if (epoch !== this.sessionEpoch || !this.matchesCurrentConfig(tokens)) {
       await this.invalidateForCurrentConfig();
       throw new Error('Sign-in settings changed. Start sign-in again.');
@@ -215,8 +276,7 @@ export class AuthStore {
   private async persist(): Promise<void> {
     if (!this.tokens) return;
     const value = JSON.stringify(this.tokens);
-    const storage = this.storage;
-    await this.enqueueStorage(() => storage.set(TOKENS_KEY, value));
+    await this.enqueueStorage(() => this.storage.set(TOKENS_KEY, value));
   }
 
   private matchesCurrentConfig(tokens: TokenSet): boolean {
@@ -232,8 +292,24 @@ export class AuthStore {
     this.tokens = undefined;
     this.identity = {};
     this.loaded = true;
-    const storage = this.storage;
-    return this.enqueueStorage(() => storage.remove(TOKENS_KEY));
+    return this.enqueueStorage(async () => {
+      let failed = false;
+      try {
+        await this.anchorStorage.set(LOGOUT_KEY, '1');
+        if (await this.anchorStorage.get(LOGOUT_KEY) !== '1') failed = true;
+      } catch {
+        failed = true;
+      }
+      for (const storage of this.storages) {
+        try {
+          await storage.remove(TOKENS_KEY);
+          if (await storage.get(TOKENS_KEY)) failed = true;
+        } catch {
+          failed = true;
+        }
+      }
+      if (failed) throw new Error('Could not clear all Companion session stores.');
+    });
   }
 
   private enqueueStorage(operation: () => Promise<void>): Promise<void> {

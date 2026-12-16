@@ -79,6 +79,19 @@ describe('OidcClient', () => {
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: 'error' });
   });
 
+  it.each([
+    ['issuer', { issuer: 'https://other.example.test' }],
+    ['token endpoint', { token_endpoint: 'https://other.example.test/oauth2/token' }],
+    ['userinfo endpoint', { userinfo_endpoint: 'https://other.example.test/oauth2/userinfo' }],
+    ['revoke endpoint', { revocation_endpoint: 'https://other.example.test/oauth2/revoke' }],
+  ])('rejects a mismatched HTTPS discovery %s before sending a refresh token', async (_label, override) => {
+    const fetchMock = vi.fn(async () => jsonResponse({ ...DISCOVERY, ...override }));
+    const client = new OidcClient(CONFIG, memStorage(), fetchMock as unknown as typeof fetch);
+    await expect(client.refresh('stored-refresh-token', BINDING))
+      .rejects.toThrow(/does not match the configured issuer/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('never sends an access token to an HTTP userinfo endpoint', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({
       ...DISCOVERY,

@@ -116,9 +116,12 @@ async function main(): Promise<void> {
       await oidcClient.redirectToLogin();
     },
     signOut: async () => {
-      await authStore.signOut();
-      settings.set({ authMode: 'apiKey' });
-      refreshTokenProvider();
+      try {
+        await authStore.signOut();
+      } finally {
+        settings.set({ authMode: 'oidc' });
+        refreshTokenProvider();
+      }
     },
     completeManual: async (input: string) => {
       applyOidcSettings();
@@ -394,7 +397,10 @@ async function main(): Promise<void> {
       await capture.ready;
       const audioBuffer = await capture.mic.stopCapture();
       const cfg = settings.get();
-      const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, undefined, tokenProvider, cfg.authMode);
+      const revision = settings.getRevision();
+      const provider = tokenProvider;
+      const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, undefined, provider, cfg.authMode,
+        () => settings.getRevision() === revision && tokenProvider === provider);
       userText = await whisper.transcribe(audioBuffer, 'wav');
     } catch (e) {
       console.error('STT failed:', e);

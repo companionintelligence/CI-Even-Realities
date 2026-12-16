@@ -98,12 +98,14 @@ export class ResponsesApi {
       }
     }
 
-    const url = `${this.config.baseUrl}/v1/responses`;
+    const requestConfig = this.config;
+    const requestProvider = this.tokenProvider;
+    const url = `${requestConfig.baseUrl}/v1/responses`;
     return authedFetch(
-      this.tokenProvider,
-      this.config.apiKey,
+      requestProvider,
+      requestConfig.apiKey,
       url,
-      this.config.authMode,
+      requestConfig.authMode,
       (bearer) => ({
         method: 'POST',
         headers: {
@@ -112,7 +114,8 @@ export class ResponsesApi {
         },
         body: JSON.stringify(body),
         signal,
-      })
+      }),
+      () => this.config === requestConfig && this.tokenProvider === requestProvider
     );
   }
 

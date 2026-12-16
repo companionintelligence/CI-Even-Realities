@@ -109,6 +109,27 @@ describe('ChatCompletions', () => {
     vi.unstubAllGlobals();
   });
 
+  it('does not retry an old chat payload after the backend changes during a 401', async () => {
+    let finishFetch!: (response: Response) => void;
+    const firstFetch = new Promise<Response>((resolve) => { finishFetch = resolve; });
+    const provider = {
+      kind: 'oidc' as const,
+      getSessionEpoch: () => 1,
+      getBearer: vi.fn(async () => 'owner-token'),
+      onUnauthorized: vi.fn(async () => true),
+    };
+    fetchMock.mockImplementation(async () => firstFetch);
+    const config = { ...BASE_CONFIG, baseUrl: 'https://old.example.test', authMode: 'oidc' as const };
+    const cc = new ChatCompletions(config, provider);
+    const pending = collect(cc.send('private old-backend request'));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    cc.updateConfig({ ...config, baseUrl: 'https://new.example.test' });
+    finishFetch(new Response(null, { status: 401 }));
+    await expect(pending).rejects.toThrow(/session or backend settings changed/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(provider.onUnauthorized).not.toHaveBeenCalled();
+  });
+
   describe('happy path', () => {
     it('yields the assistant response', async () => {
       fetchMock.mockResolvedValue(makeJsonResponse('Hi there!'));

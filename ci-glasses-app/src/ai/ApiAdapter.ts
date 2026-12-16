@@ -169,12 +169,14 @@ export class ApiAdapter {
     signal?: AbortSignal
   ): Promise<boolean> {
     if (!HUB_ROUTED_KINDS.has(this.config.backendKind)) return false;
+    const requestConfig = this.config;
+    const requestProvider = this.tokenProvider;
     const url = `${this.config.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/approve`;
     const res = await authedFetch(
-      this.tokenProvider,
-      this.config.apiKey,
+      requestProvider,
+      requestConfig.apiKey,
       url,
-      this.config.authMode,
+      requestConfig.authMode,
       (bearer) => ({
         method: 'POST',
         headers: {
@@ -183,7 +185,8 @@ export class ApiAdapter {
         },
         body: JSON.stringify({ prompt_id: promptId, option_id: optionId }),
         signal,
-      })
+      }),
+      () => this.config === requestConfig && this.tokenProvider === requestProvider
     );
     return res.ok;
   }
@@ -202,17 +205,20 @@ export class ApiAdapter {
   async cancelSession(sessionId: string, signal?: AbortSignal): Promise<void> {
     if (!HUB_ROUTED_KINDS.has(this.config.backendKind)) return;
     try {
+      const requestConfig = this.config;
+      const requestProvider = this.tokenProvider;
       const url = `${this.config.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/cancel`;
       await authedFetch(
-        this.tokenProvider,
-        this.config.apiKey,
+        requestProvider,
+        requestConfig.apiKey,
         url,
-        this.config.authMode,
+        requestConfig.authMode,
         (bearer) => ({
           method: 'POST',
           headers: bearerHeaders(bearer),
           signal,
-        })
+        }),
+        () => this.config === requestConfig && this.tokenProvider === requestProvider
       );
     } catch {
       // Best-effort — see doc comment above.
@@ -305,17 +311,20 @@ export class ApiAdapter {
   private async testExpectedBridgeConnection(): Promise<ConnectionResult> {
     let health: Response;
     try {
+      const requestConfig = this.config;
+      const requestProvider = this.tokenProvider;
       const url = `${this.config.baseUrl}/healthz`;
       health = await authedFetch(
-        this.tokenProvider,
-        this.config.authMode === 'oidc' ? undefined : this.config.apiKey,
+        requestProvider,
+        requestConfig.authMode === 'oidc' ? undefined : requestConfig.apiKey,
         url,
-        this.config.authMode,
+        requestConfig.authMode,
         (bearer) => ({
           headers: bearerHeaders(bearer),
           redirect: 'manual',
           signal: AbortSignal.timeout(5000),
-        })
+        }),
+        () => this.config === requestConfig && this.tokenProvider === requestProvider
       );
     } catch (e) {
       return failedConnection(`Companion bridge health check failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -340,17 +349,20 @@ export class ApiAdapter {
   private async testAgentHubConnection(): Promise<ConnectionResult> {
     let res: Response;
     try {
+      const requestConfig = this.config;
+      const requestProvider = this.tokenProvider;
       const url = `${this.config.baseUrl}/v1/capabilities`;
       res = await authedFetch(
-        this.tokenProvider,
-        this.config.authMode === 'oidc' ? undefined : this.config.apiKey,
+        requestProvider,
+        requestConfig.authMode === 'oidc' ? undefined : requestConfig.apiKey,
         url,
-        this.config.authMode,
+        requestConfig.authMode,
         (bearer) => ({
           headers: bearerHeaders(bearer),
           redirect: 'manual',
           signal: AbortSignal.timeout(5000),
-        })
+        }),
+        () => this.config === requestConfig && this.tokenProvider === requestProvider
       );
     } catch (e) {
       return {

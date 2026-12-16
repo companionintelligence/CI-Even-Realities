@@ -86,12 +86,14 @@ export class ChatCompletions {
     };
     if (metadata) body['metadata'] = metadata;
 
+    const requestConfig = this.config;
+    const requestProvider = this.tokenProvider;
     const url = `${this.config.baseUrl}/v1/chat/completions`;
     const response = await authedFetch(
-      this.tokenProvider,
-      this.config.apiKey,
+      requestProvider,
+      requestConfig.apiKey,
       url,
-      this.config.authMode,
+      requestConfig.authMode,
       (bearer) => ({
         method: 'POST',
         headers: {
@@ -100,7 +102,8 @@ export class ChatCompletions {
         },
         body: JSON.stringify(body),
         signal,
-      })
+      }),
+      () => this.config === requestConfig && this.tokenProvider === requestProvider
     );
 
     if (!response.ok) {
@@ -202,16 +205,19 @@ export class ChatCompletions {
     signal?: AbortSignal
   ): Promise<Response | null> {
     try {
+      const requestConfig = this.config;
+      const requestProvider = this.tokenProvider;
       const url = `${this.config.baseUrl}/v1/chat/completions/stream?session_id=${encodeURIComponent(sessionId)}&after=${after}`;
       const res = await authedFetch(
-        this.tokenProvider,
-        this.config.apiKey,
+        requestProvider,
+        requestConfig.apiKey,
         url,
-        this.config.authMode,
+        requestConfig.authMode,
         (bearer) => ({
           headers: bearerHeaders(bearer),
           signal,
-        })
+        }),
+        () => this.config === requestConfig && this.tokenProvider === requestProvider
       );
       return res.ok ? res : null;
     } catch {

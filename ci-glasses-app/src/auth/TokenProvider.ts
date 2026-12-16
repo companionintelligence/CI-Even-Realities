@@ -21,6 +21,8 @@ export interface TokenProvider {
    * request is worth retrying. Optional — static keys can't refresh.
    */
   onUnauthorized?(): Promise<boolean>;
+  /** Changes on sign-in, sign-out, or session invalidation. */
+  getSessionEpoch?(): number;
 }
 
 /** Static API-key provider (legacy "paste your key" mode). */
@@ -43,6 +45,9 @@ export class OidcTokenProvider implements TokenProvider {
   async onUnauthorized(): Promise<boolean> {
     const token = await this.store.forceRefresh();
     return !!token;
+  }
+  getSessionEpoch(): number {
+    return this.store.getSessionEpoch();
   }
 }
 
@@ -73,26 +78,40 @@ export async function authedFetch(
   fallbackKey: string | undefined,
   url: string,
   authMode: AuthMode,
-  buildInit: (bearer: string | undefined) => RequestInit
+  buildInit: (bearer: string | undefined) => RequestInit,
+  isRequestCurrent: () => boolean = () => true
 ): Promise<Response> {
   assertPortalTransport(url, authMode, provider);
   if ((authMode === 'oidc' && provider?.kind === 'static') ||
       (authMode === 'apiKey' && provider?.kind === 'oidc')) {
     throw new Error('Backend authentication changed. Reconnect before sending a request.');
   }
+  const sessionEpoch = provider?.getSessionEpoch?.();
+  const assertCurrent = () => {
+    if (!isRequestCurrent() || provider?.getSessionEpoch?.() !== sessionEpoch) {
+      throw new Error('Companion session or backend settings changed. Send the request again.');
+    }
+  };
+  assertCurrent();
   let bearer = provider ? await provider.getBearer() : (authMode === 'oidc' ? undefined : (fallbackKey || undefined));
+  assertCurrent();
   if (authMode === 'oidc' && !bearer) {
     throw new Error('Companion sign-in is required before sending a request.');
   }
   const request = (value: string | undefined) => {
+    assertCurrent();
     const init = buildInit(value);
     return fetch(url, { ...init, redirect: init.redirect === 'manual' ? 'manual' : 'error' });
   };
   const res = await request(bearer);
+  assertCurrent();
   if (res.status !== 401 || !provider?.onUnauthorized) return res;
+  assertCurrent();
   const refreshed = await provider.onUnauthorized();
+  assertCurrent();
   if (!refreshed) return res;
   bearer = await provider.getBearer();
+  assertCurrent();
   if (authMode === 'oidc' && !bearer) {
     throw new Error('Companion sign-in is required before retrying a request.');
   }

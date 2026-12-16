@@ -209,7 +209,10 @@ export class SettingsView {
     resetBtn.textContent = 'Reset to Defaults';
     resetBtn.addEventListener('click', () => {
       if (confirm('Reset all settings to defaults?')) {
+        const keepCompanionSignIn = this.settings.get().authMode === 'oidc';
         this.settings.reset();
+        if (keepCompanionSignIn) this.settings.set({ authMode: 'oidc' });
+        this.auth?.applyConfig();
         this.adapter.updateConfig(this.settings.get());
         this.render();
       }
@@ -261,10 +264,14 @@ export class SettingsView {
       outBtn.textContent = 'Sign out';
       outBtn.addEventListener('click', async () => {
         outBtn.disabled = true;
-        await auth.signOut();
-        this.settings.set({ authMode: 'apiKey' });
-        this.adapter.updateConfig(this.settings.get());
-        this.render();
+        try {
+          await auth.signOut();
+          this.render();
+        } catch (e) {
+          outBtn.disabled = false;
+          status.className = 'account-status account-status--out';
+          status.textContent = `Local sign-out completed; storage cleanup failed: ${e instanceof Error ? e.message : String(e)}`;
+        }
       });
       actionRow.appendChild(outBtn);
     } else {
@@ -286,6 +293,19 @@ export class SettingsView {
       actionRow.appendChild(inBtn);
     }
     section.appendChild(actionRow);
+
+    if (!signedIn && cfg.authMode === 'oidc') {
+      const keyMode = document.createElement('button');
+      keyMode.className = 'btn btn--secondary';
+      keyMode.textContent = 'Use API key mode';
+      keyMode.addEventListener('click', () => {
+        this.settings.set({ authMode: 'apiKey' });
+        auth.applyConfig();
+        this.adapter.updateConfig(this.settings.get());
+        this.render();
+      });
+      section.appendChild(keyMode);
+    }
 
     if (!signedIn) {
       // Manual fallback: paste the redirected URL (or code) back into the app.

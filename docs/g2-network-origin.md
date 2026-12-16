@@ -92,12 +92,13 @@ path. See [CI-Engineering #564](https://github.com/companionintelligence/CI-Engi
 The phone app checks HTTPS before retrieving or sending a Companion sign-in
 token for health, capabilities, chat, speech, and session actions. It refuses
 redirects on credentialed requests. OIDC discovery also rejects insecure
-issuer, token, and userinfo endpoints before an access or refresh token is
-sent. Saved sessions and pending callbacks are bound to the issuer and public
-client that created them; switching either invalidates the old session before
-refresh or revocation can use the new provider. A saved local HTTP Hub preset
-works only with API key mode for development; switching to Companion sign-in requires
-the verified HTTPS Bridge origin.
+issuer, token, and userinfo endpoints and requires a matching issuer and
+same-origin endpoints before any credential is sent. Saved sessions and
+pending callbacks are bound to their issuer and public client; switching
+either invalidates the old session. A 401 retry stops when the account or
+backend settings change. Sign-out stays in Companion sign-in mode and records
+a local logout marker, so an old bridge-storage copy cannot revive on relaunch.
+Only an explicit switch enables API key mode for local HTTP development.
 
 ## General release path
 

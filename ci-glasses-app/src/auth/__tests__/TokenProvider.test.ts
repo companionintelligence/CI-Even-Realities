@@ -103,6 +103,61 @@ describe('authedFetch', () => {
     expect(fetchMock.mock.calls[0]?.[1].headers).toEqual({ Authorization: 'Bearer stale' });
   });
 
+  it('does not retry an old payload with a new account bearer after a late 401', async () => {
+    let epoch = 1;
+    let completeFetch!: (response: Response) => void;
+    const firstFetch = new Promise<Response>((resolve) => { completeFetch = resolve; });
+    const provider: TokenProvider = {
+      kind: 'oidc',
+      getSessionEpoch: () => epoch,
+      getBearer: vi.fn(async () => epoch === 1 ? 'old-owner' : 'new-owner'),
+      onUnauthorized: vi.fn(async () => true),
+    };
+    const fetchMock = vi.fn(async () => firstFetch);
+    vi.stubGlobal('fetch', fetchMock);
+    const pending = authedFetch(provider, 'saved-key', secureUrl, 'oidc', initFor);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    epoch++;
+    completeFetch(new Response(null, { status: 401 }));
+    await expect(pending).rejects.toThrow(/session or backend settings changed/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(provider.onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('stops a 401 retry when backend settings change during the request', async () => {
+    let current = true;
+    let completeFetch!: (response: Response) => void;
+    const firstFetch = new Promise<Response>((resolve) => { completeFetch = resolve; });
+    const provider: TokenProvider = {
+      kind: 'oidc', getSessionEpoch: () => 1,
+      getBearer: vi.fn(async () => 'owner-token'),
+      onUnauthorized: vi.fn(async () => true),
+    };
+    const fetchMock = vi.fn(async () => firstFetch);
+    vi.stubGlobal('fetch', fetchMock);
+    const pending = authedFetch(provider, undefined, secureUrl, 'oidc', initFor, () => current);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    current = false;
+    completeFetch(new Response(null, { status: 401 }));
+    await expect(pending).rejects.toThrow(/session or backend settings changed/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops a retry if refresh switches the account', async () => {
+    let epoch = 1;
+    const provider: TokenProvider = {
+      kind: 'oidc', getSessionEpoch: () => epoch,
+      getBearer: vi.fn(async () => epoch === 1 ? 'old-owner' : 'new-owner'),
+      onUnauthorized: vi.fn(async () => { epoch++; return true; }),
+    };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(authedFetch(provider, undefined, secureUrl, 'oidc', initFor))
+      .rejects.toThrow(/session or backend settings changed/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(provider.getBearer).toHaveBeenCalledOnce();
+  });
+
   it('does not retry when refresh fails or when using a static provider', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
     vi.stubGlobal('fetch', fetchMock);

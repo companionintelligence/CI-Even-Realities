@@ -140,6 +140,7 @@ const DEFAULT_CONFIG: BackendConfig = {
 
 export class Settings {
   private config: BackendConfig;
+  private revision = 0;
 
   constructor() {
     this.config = this.load();
@@ -149,13 +150,19 @@ export class Settings {
     return { ...this.config };
   }
 
+  getRevision(): number {
+    return this.revision;
+  }
+
   set(patch: Partial<BackendConfig>): void {
     this.config = { ...this.config, ...patch };
+    this.revision++;
     this.save();
   }
 
   reset(): void {
     this.config = { ...DEFAULT_CONFIG };
+    this.revision++;
     this.save();
   }
 

@@ -154,6 +154,16 @@ export class OidcClient {
     }
     this.assertCurrentBinding(binding);
     if (doc?.authorization_endpoint && doc.token_endpoint) {
+      const configured = new URL(binding.issuer);
+      const documentedIssuer = doc.issuer ? new URL(doc.issuer) : null;
+      const issuerName = documentedIssuer
+        ? `${documentedIssuer.origin}${documentedIssuer.pathname.replace(/\/+$/, '')}`
+        : '';
+      const portalBareOrigin = configured.pathname === '/api/auth' && issuerName === configured.origin;
+      if (documentedIssuer?.search || documentedIssuer?.hash ||
+          (issuerName !== binding.issuer && !portalBareOrigin)) {
+        throw new Error('OIDC discovery issuer does not match the configured issuer.');
+      }
       const endpoints: OidcEndpoints = {
         issuer: doc.issuer ?? base,
         authorization_endpoint: doc.authorization_endpoint,
@@ -164,7 +174,11 @@ export class OidcClient {
         revocation_endpoint: doc.revocation_endpoint,
       };
       for (const endpoint of Object.values(endpoints)) {
-        if (endpoint) requireHttpsEndpoint(endpoint);
+        if (!endpoint) continue;
+        requireHttpsEndpoint(endpoint);
+        if (new URL(endpoint).origin !== configured.origin) {
+          throw new Error('OIDC discovery endpoint does not match the configured issuer origin.');
+        }
       }
       this.endpoints = endpoints;
       this.endpointBinding = binding;

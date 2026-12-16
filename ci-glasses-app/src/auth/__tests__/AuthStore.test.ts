@@ -263,4 +263,136 @@ describe('AuthStore', () => {
     await store.useStorage(bridge);
     expect(store.isSignedIn()).toBe(true);
   });
+
+  it('moves a callback session to bridge storage and clears both stores on sign-out', async () => {
+    const local = memStorage();
+    const bridge = memStorage();
+    const store = new AuthStore(fakeClient(), local);
+    await store.signIn(tokens());
+    expect(local.map.has('ci-oidc-tokens')).toBe(true);
+
+    await store.useStorage(bridge);
+    expect(local.map.has('ci-oidc-tokens')).toBe(false);
+    expect(bridge.map.has('ci-oidc-tokens')).toBe(true);
+    await store.signOut();
+    expect(local.map.has('ci-oidc-tokens')).toBe(false);
+    expect(bridge.map.has('ci-oidc-tokens')).toBe(false);
+    expect(local.map.get('ci-oidc-logout-marker')).toBe('1');
+
+    const relaunched = new AuthStore(fakeClient(), local);
+    await relaunched.load();
+    await relaunched.useStorage(bridge);
+    expect(relaunched.isSignedIn()).toBe(false);
+    expect(await relaunched.getValidAccessToken()).toBeUndefined();
+  });
+
+  it('blocks an old bridge token after logout before the bridge attaches', async () => {
+    const local = memStorage();
+    const bridge = memStorage();
+    bridge.map.set('ci-oidc-tokens', JSON.stringify(tokens({ accessToken: 'old-bridge' })));
+    const store = new AuthStore(fakeClient(), local);
+    await store.load();
+    await store.signOut();
+    await store.useStorage(bridge);
+    expect(store.isSignedIn()).toBe(false);
+    expect(bridge.map.has('ci-oidc-tokens')).toBe(false);
+
+    bridge.map.set('ci-oidc-tokens', JSON.stringify(tokens({ accessToken: 'stale-replica' })));
+    const relaunched = new AuthStore(fakeClient(), local);
+    await relaunched.load();
+    await relaunched.useStorage(bridge);
+    expect(relaunched.isSignedIn()).toBe(false);
+    expect(bridge.map.has('ci-oidc-tokens')).toBe(false);
+  });
+
+  it('clears the logout marker only after a fresh session is saved', async () => {
+    const local = memStorage();
+    const store = new AuthStore(fakeClient(), local);
+    await store.signOut();
+    expect(local.map.get('ci-oidc-logout-marker')).toBe('1');
+    await store.signIn(tokens({ accessToken: 'fresh-session' }));
+    expect(local.map.has('ci-oidc-logout-marker')).toBe(false);
+    const relaunched = new AuthStore(fakeClient(), local);
+    await relaunched.load();
+    expect(await relaunched.getValidAccessToken()).toBe('fresh-session');
+  });
+
+  it('drops a new session if its previous logout marker cannot be cleared', async () => {
+    const local = memStorage();
+    const store = new AuthStore(fakeClient(), local);
+    await store.signOut();
+    const originalRemove = local.remove;
+    local.remove = async (key) => {
+      if (key === 'ci-oidc-logout-marker') throw new Error('storage unavailable');
+      await originalRemove(key);
+    };
+    await expect(store.signIn(tokens())).rejects.toThrow(/Could not clear/);
+    expect(store.isSignedIn()).toBe(false);
+    expect(local.map.has('ci-oidc-tokens')).toBe(false);
+    expect(local.map.get('ci-oidc-logout-marker')).toBe('1');
+  });
+
+  it('clears both legacy replicas when signing out after a bridge migration', async () => {
+    const local = memStorage();
+    const bridge = memStorage();
+    local.map.set('ci-oidc-tokens', JSON.stringify(tokens()));
+    bridge.map.set('ci-oidc-tokens', JSON.stringify(tokens()));
+    const store = new AuthStore(fakeClient(), local);
+    await store.load();
+    await store.useStorage(bridge);
+    await store.signOut();
+    expect(local.map.has('ci-oidc-tokens')).toBe(false);
+    expect(bridge.map.has('ci-oidc-tokens')).toBe(false);
+  });
+
+  it('does not let an old cold load revive the session during storage migration', async () => {
+    const local = memStorage();
+    const bridge = memStorage();
+    const stale = JSON.stringify(tokens({ accessToken: 'old-local' }));
+    let finishRead!: (value: string | null) => void;
+    const read = new Promise<string | null>((resolve) => { finishRead = resolve; });
+    let started!: () => void;
+    const readStarted = new Promise<void>((resolve) => { started = resolve; });
+    const originalGet = local.get;
+    let reads = 0;
+    local.get = vi.fn(async (key) => {
+      if (key === 'ci-oidc-tokens' && reads++ === 0) {
+        started();
+        return read;
+      }
+      return originalGet(key);
+    });
+    bridge.map.set('ci-oidc-tokens', JSON.stringify(tokens({ accessToken: 'bridge-session' })));
+    const store = new AuthStore(fakeClient(), local);
+    const oldLoad = store.load();
+    await readStarted;
+    const migration = store.useStorage(bridge);
+    finishRead(stale);
+    await Promise.all([oldLoad, migration]);
+    expect(await store.getValidAccessToken()).toBe('bridge-session');
+    expect(local.map.has('ci-oidc-tokens')).toBe(false);
+  });
+
+  it('does not let an old cold load overwrite a new sign-in', async () => {
+    const storage = memStorage();
+    let finishRead!: (value: string | null) => void;
+    let started!: () => void;
+    const readStarted = new Promise<void>((resolve) => { started = resolve; });
+    const originalGet = storage.get;
+    let reads = 0;
+    storage.get = vi.fn(async (key) => {
+      if (key === 'ci-oidc-tokens' && reads++ === 0) {
+        started();
+        return new Promise<string | null>((resolve) => { finishRead = resolve; });
+      }
+      return originalGet(key);
+    });
+    const store = new AuthStore(fakeClient(), storage);
+    const oldLoad = store.load();
+    await readStarted;
+    await store.signIn(tokens({ accessToken: 'new-session' }));
+    finishRead(JSON.stringify(tokens({ accessToken: 'old-session' })));
+    await oldLoad;
+    expect(await store.getValidAccessToken()).toBe('new-session');
+  });
 });

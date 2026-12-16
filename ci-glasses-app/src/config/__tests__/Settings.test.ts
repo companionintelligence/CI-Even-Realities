@@ -37,6 +37,15 @@ describe('Settings', () => {
   });
 
   describe('get()', () => {
+    it('increments its revision when settings change or reset', () => {
+      const settings = new Settings();
+      const initial = settings.getRevision();
+      settings.set({ baseUrl: 'https://bridge.example.test' });
+      expect(settings.getRevision()).toBe(initial + 1);
+      settings.reset();
+      expect(settings.getRevision()).toBe(initial + 2);
+    });
+
     it('returns a snapshot copy — mutating the result does not affect internal state', () => {
       const settings = new Settings();
       const cfg = settings.get();

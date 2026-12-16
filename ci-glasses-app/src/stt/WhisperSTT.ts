@@ -10,12 +10,15 @@ import type { AuthMode } from '../config/Settings.ts';
 import { authedFetch, bearerHeaders, type TokenProvider } from '../auth/TokenProvider.ts';
 
 export class WhisperSTT implements STTEngine {
+  private configGeneration = 0;
+
   constructor(
     private baseUrl: string,
     private apiKey: string,
     private model = 'whisper-1',
     private tokenProvider?: TokenProvider,
-    private authMode: AuthMode = 'apiKey'
+    private authMode: AuthMode = 'apiKey',
+    private isCurrent: () => boolean = () => true
   ) {}
 
   isAvailable(): boolean {
@@ -23,6 +26,7 @@ export class WhisperSTT implements STTEngine {
   }
 
   updateConfig(baseUrl: string, apiKey: string, model?: string, authMode?: AuthMode): void {
+    this.configGeneration++;
     this.baseUrl = baseUrl;
     this.apiKey = apiKey;
     if (model) this.model = model;
@@ -39,9 +43,11 @@ export class WhisperSTT implements STTEngine {
     formData.append('model', this.model);
     formData.append('response_format', 'json');
 
+    const generation = this.configGeneration;
+    const provider = this.tokenProvider;
     const url = `${this.baseUrl}/v1/audio/transcriptions`;
     const response = await authedFetch(
-      this.tokenProvider,
+      provider,
       this.apiKey,
       url,
       this.authMode,
@@ -49,7 +55,8 @@ export class WhisperSTT implements STTEngine {
         method: 'POST',
         headers: bearerHeaders(bearer),
         body: formData,
-      })
+      }),
+      () => this.configGeneration === generation && this.isCurrent()
     );
 
     if (!response.ok) {
