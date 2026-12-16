@@ -1,5 +1,60 @@
 # G2 CES staging beta
 
+## Conversations candidate 0.5.6
+
+The [app source](https://github.com/companionintelligence/CI-Even-Realities/commit/ed7dc155df380760e9ca6c0d4557a433b1ff17f9)
+and [Bridge source](https://github.com/companionintelligence/CI-Even-Realities/commit/88bcbc80f43c5e35fa42059dc76434d7db5ea7c7)
+work together. The older Marketplace Bridge 0.1.1 lacks the new directory
+and chat history. With that version, the CES beta offers the known local
+Companion route after an authenticated check and keeps chats in the app.
+
+### How to switch
+
+1. Open **Chats**. Tap **+** or the current destination. Search by name,
+   filter by **Agents** or **Models**, then select a result to start a new
+   conversation. A new chat starts without another agent's messages.
+2. On G2, choose **Agents**, swipe to browse and tap a destination. Selection
+   alone sends no message. Hold the glasses touchbar to ask and release to
+   send. The phone shows when the hold arrives, audio starts and speech
+   is being transcribed.
+3. Open a chat in **Chats** to continue with its original agent, model and
+   Memory setting. Tap a running chat to view its progress. The list checks
+   for updates every six seconds while visible. A Hub-backed streaming
+   response can continue when switching away. Finish recordings, synchronous
+   requests and pending permission decisions before changing destinations.
+4. **G2 guide & Even Terminal** opens pairing help. Native Even Terminal and
+   sessions started outside this Bridge are separate. The list covers
+   owner-authorized Bridge conversations. See [privacy](privacy.md) for
+   the one-hour idle limit and [Bridge configuration](../agent-hub/README.md)
+   for gateway and model access. OpenCode requires opt-in and currently
+   rejects Memory augmentation.
+
+### Evidence on 16 December 2026
+
+- On 0.5.5 the phone showed an empty conversation after a recipient change.
+  Test Connection reported the signed-in owner's selected Hermes route as
+  unavailable. Transcription was configured. Neither reported voice attempt
+  appeared in the watched chat or speech services. This does not identify
+  where capture or upload stopped. The earlier Bridge could silently
+  substitute its default model for missing Hermes. The candidate rejects
+  unavailable explicit destinations.
+- The isolated guest has no Hermes, OpenClaw or OpenCode gateway. The
+  candidate discovered two model IDs in the actual pool, `ci-companion:latest`
+  and `qwen2.5:1.5b`. Both refer to the same model. No agent answers were
+  verified on the real guest.
+- The candidate image ran in a disposable container with synthetic owner
+  identities and services. It passed access checks, streaming and nonstreaming
+  chat, history isolation, and rejection of a changed model on resume.
+  The server suite passed 247 tests. The final router check passed 39.
+- The app passed 377 tests and six network tests. Lint reported 15 warnings
+  and no errors. Mobile browser tests with a simulated Even host and sample
+  conversations exercised search, live detail, pool selection, agent resume,
+  and history isolation at 390 and 320 CSS pixels. Hardware gestures, speech
+  and physical lens output still need verification for this candidate.
+- Two packs from the same compiled output matched, 192,753 bytes, minimum
+  Even App 2.2.10, SDK 0.0.16, Node 22.24.0.
+  SHA-256 `23610b96a244df59d8fde32e53fb338bde2a67fe5dba672f5f9be8964a1cbf0a`.
+
 ## Follow-up build 0.5.5
 
 The [Even publisher](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses)
