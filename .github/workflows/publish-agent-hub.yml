@@ -1,0 +1,83 @@
+name: Publish Agent Hub image
+
+# The catalog stays quarantined until the pushed digest is anonymously pullable
+# and the owner-gated Public web route has passed the G2 origin preflight.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested main commit to GHCR (off = dry run)
+        type: boolean
+        default: false
+
+jobs:
+  check:
+    name: Test and build Bridge image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: agent-hub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: agent-hub/package-lock.json
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck and test
+        run: npm run typecheck && npm test
+      - name: Build the container locally
+        run: docker build --file Dockerfile --tag ci-glasses-bridge:check .
+      - name: Record dry run
+        if: ${{ !inputs.publish }}
+        run: |
+          echo 'Bridge image dry run: tested and built locally; no GHCR push.' >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Push reviewed main image
+    needs: check
+    if: ${{ inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'companionintelligence/CI-Even-Realities' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-ci-glasses-bridge
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push immutable commit tag
+        id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./agent-hub
+          file: ./agent-hub/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/companionintelligence/ci-glasses-bridge:sha-${{ github.sha }}
+          provenance: true
+          sbom: true
+      - name: Record digest and verify anonymous pull
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          image="ghcr.io/companionintelligence/ci-glasses-bridge@${IMAGE_DIGEST}"
+          echo "Built image: ${image}" >> "$GITHUB_STEP_SUMMARY"
+          anonymous_docker_config="$(mktemp -d)"
+          if ! DOCKER_CONFIG="$anonymous_docker_config" docker buildx imagetools inspect "$image" >/dev/null; then
+            echo '::error title=Bridge image is private::Set GHCR package visibility to public or configure a verified Hub pull credential; keep the catalog quarantined.'
+            exit 1
+          fi
+          echo 'Anonymous GHCR manifest inspection: passed.' >> "$GITHUB_STEP_SUMMARY"

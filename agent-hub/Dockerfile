@@ -18,6 +18,7 @@ RUN npm run build
 # ── Runtime stage: production deps + compiled JS only ────────────────────────
 FROM node:22-alpine
 WORKDIR /app
+LABEL org.opencontainers.image.source="https://github.com/companionintelligence/CI-Even-Realities"
 
 # Containers must bind beyond loopback to be reachable from the app network;
 # auth still applies (HUB_TOKEN and/or PORTAL_OIDC_ENABLED — see README).

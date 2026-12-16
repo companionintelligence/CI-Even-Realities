@@ -196,6 +196,26 @@ Dir.glob(File.join(WORKFLOWS, '*.yml')).sort.each do |file|
   end
 end
 
+# --- publish-agent-hub.yml ---
+
+test 'publish-agent-hub: publishing is an explicit main-only dispatch' do
+  wf = workflow('publish-agent-hub.yml')
+  input = triggers(wf).dig('workflow_dispatch', 'inputs', 'publish')
+  check(input.values_at('type', 'default') == ['boolean', false], "got #{input}")
+  publish = wf.fetch('jobs').fetch('publish')
+  check(publish['needs'] == 'check', 'publish does not wait for image tests')
+  check(publish['if'].to_s.include?("github.ref == 'refs/heads/main'"), 'publish accepts a non-main ref')
+  check(publish['if'].to_s.include?("github.repository == 'companionintelligence/CI-Even-Realities'"),
+        'publish accepts a fork')
+  check(publish['permissions'] == { 'contents' => 'read', 'packages' => 'write' },
+        "publish permissions: #{publish['permissions']}")
+  check(wf.dig('jobs', 'check', 'permissions') == { 'contents' => 'read' },
+        'test job can write packages')
+  check(publish.dig('concurrency', 'cancel-in-progress') == false, 'a publish can be cancelled')
+  check(steps('publish-agent-hub.yml', 'publish').any? { |s| s['name'] == 'Record digest and verify anonymous pull' },
+        'image visibility is unverified')
+end
+
 # --- release-ehpk.yml ---
 
 test 'release-ehpk: attaching is opt-in' do
