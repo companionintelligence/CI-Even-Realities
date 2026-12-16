@@ -183,6 +183,10 @@ editor.onsubmit = event => {
 };
 
 function tick() { apply(r => r); }
+function resetExitHint() {
+  el('exit').textContent = 'Double-tap to exit';
+}
+
 function action(input: RoutineAction) {
   if (input === 'exit') {
     closed = true;
@@ -191,6 +195,7 @@ function action(input: RoutineAction) {
     return;
   }
   if (input === 'pause') { paused = true; return; }
+  resetExitHint();
   if (input === 'resume') {
     paused = false;
     tick();
@@ -201,7 +206,16 @@ function action(input: RoutineAction) {
 }
 
 async function start() {
-  const host = await connectGlasses(action);
+  const host = await connectGlasses(action, state => {
+    // An SDK acknowledgment alone cannot tell us whether the wearer saw
+    // the system dialog. Keep the feedback local and avoid claiming exit.
+    el('exit').textContent = {
+      requested: 'Requesting the G2 exit dialog…',
+      accepted: 'Exit requested on G2',
+      failed: 'Exit unavailable. Double-tap G2 to retry.',
+      dismissed: 'Double-tap to exit',
+    }[state];
+  });
   if (closed) { host.dispose(); return; }
   // Never replace user input with an older snapshot from a slow SDK read.
   const reading = host.read(STORAGE_KEY).catch(() => null);

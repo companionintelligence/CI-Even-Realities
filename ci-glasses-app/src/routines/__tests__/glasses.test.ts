@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setImmediate as flush } from 'node:timers/promises';
 import {
   DeviceConnectType, EventSourceType, OsEventTypeList as Event, StartUpPageCreateResult,
   evenHubEventFromJson, validateEvenHubPageContainer, waitForEvenAppBridge,
@@ -102,6 +103,93 @@ describe('Even G2 offline bridge', () => {
     event('sysEvent', { eventType: Event.DOUBLE_CLICK_EVENT });
     expect(action.mock.calls.flat()).toEqual(['next', 'prev', 'toggle', 'toggle']);
     expect(sdk.shutDownPageContainer).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it.each(['sysEvent', 'textEvent', 'listEvent'] as const)(
+    'routes explicit %s double presses to native confirmation without toggling', async envelope => {
+      const exit = vi.fn();
+      const glasses = await connectGlasses(action, exit);
+      await glasses.render(initial());
+      event(envelope, { eventType: Event.DOUBLE_CLICK_EVENT, eventSource: EventSourceType.TOUCH_EVENT_FROM_RING });
+      await flush();
+      expect(sdk.shutDownPageContainer).toHaveBeenCalledExactlyOnceWith(1);
+      expect(exit.mock.calls.flat()).toEqual(['requested', 'accepted']);
+      expect(action).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps input available after cancel, ignores menu selections and waits for system exit', async () => {
+    const exit = vi.fn();
+    const glasses = await connectGlasses(action, exit);
+    await glasses.render(initial());
+    event('menuItemClickEvent', { itemID: 3 });
+    expect(sdk.shutDownPageContainer).not.toHaveBeenCalled();
+    event('sysEvent', { eventType: Event.DOUBLE_CLICK_EVENT });
+    event('sysEvent', { eventType: Event.FOREGROUND_ENTER_EVENT });
+    await flush();
+    event('sysEvent', { eventType: Event.FOREGROUND_EXIT_EVENT });
+    event('sysEvent', { eventType: Event.CLICK_EVENT });
+    event('sysEvent', { eventType: Event.DOUBLE_CLICK_EVENT });
+    await flush();
+    event('sysEvent', { eventType: Event.SYSTEM_EXIT_EVENT });
+    expect(sdk.shutDownPageContainer.mock.calls).toEqual([[1], [1]]);
+    expect(exit.mock.calls.flat()).toEqual(['requested', 'accepted', 'dismissed', 'requested', 'accepted']);
+    expect(action.mock.calls.flat()).toEqual(['pause', 'resume', 'toggle', 'exit']);
+  });
+
+  it.each(['false', 'rejection'])('shows a retry hint for %s, never forces exit', async failure => {
+    const exit = vi.fn();
+    const glasses = await connectGlasses(action, exit);
+    await glasses.render(initial());
+    if (failure === 'false') sdk.shutDownPageContainer.mockResolvedValueOnce(false);
+    else sdk.shutDownPageContainer.mockRejectedValueOnce(new Error('Interrupted'));
+    event('sysEvent', { eventType: Event.DOUBLE_CLICK_EVENT });
+    await flush();
+    expect(sdk.textContainerUpgrade).toHaveBeenCalledWith(
+      expect.objectContaining({ containerName: 'gesture', content: expect.stringContaining('retry') })
+    );
+    expect(exit.mock.calls.flat()).toEqual(['requested', 'failed']);
+    expect(action).not.toHaveBeenCalled();
+    event('sysEvent', { eventType: Event.DOUBLE_CLICK_EVENT });
+    await flush();
+    expect(sdk.shutDownPageContainer.mock.calls).toEqual([[1], [1]]);
+    expect(exit).toHaveBeenLastCalledWith('accepted');
+  });
+
+  it('discards a late rejection after dismissing a native dialog', async () => {
+    let settle!: (accepted: boolean) => void;
+    sdk.shutDownPageContainer.mockReturnValueOnce(new Promise<boolean>(resolve => { settle = resolve; }));
+    const exit = vi.fn();
+    const glasses = await connectGlasses(action, exit);
+    await glasses.render(initial());
+    event('sysEvent', { eventType: Event.DOUBLE_CLICK_EVENT });
+    event('sysEvent', { eventType: Event.DOUBLE_CLICK_EVENT });
+    event('sysEvent', { eventType: Event.FOREGROUND_ENTER_EVENT });
+    event('sysEvent', { eventType: Event.FOREGROUND_EXIT_EVENT });
+    settle(false);
+    await flush();
+    expect(sdk.shutDownPageContainer).toHaveBeenCalledExactlyOnceWith(1);
+    expect(exit.mock.calls.flat()).toEqual(['requested', 'dismissed']);
+    expect(sdk.textContainerUpgrade).not.toHaveBeenCalled();
+  });
+
+  it('allows a deliberate retry after a missing native acknowledgment', async () => {
+    vi.useFakeTimers();
+    try {
+      const exit = vi.fn();
+      const glasses = await connectGlasses(action, exit);
+      await glasses.render(initial());
+      sdk.shutDownPageContainer.mockReturnValueOnce(new Promise(() => {}));
+      event('sysEvent', { eventType: Event.DOUBLE_CLICK_EVENT });
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(exit).toHaveBeenLastCalledWith('failed');
+      event('sysEvent', { eventType: Event.DOUBLE_CLICK_EVENT });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(exit).toHaveBeenLastCalledWith('accepted');
+      expect(sdk.shutDownPageContainer.mock.calls).toEqual([[1], [1]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('only writes changed slots, and rebuilds on a rejected update', async () => {

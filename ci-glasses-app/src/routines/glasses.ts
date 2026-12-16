@@ -12,6 +12,7 @@ import { glassesInputAction } from '../glasses/InputRouting.ts';
 import type { Routine } from './state.ts';
 
 export type RoutineAction = 'next' | 'prev' | 'toggle' | 'resume' | 'pause' | 'exit';
+export type ExitStatus = 'requested' | 'accepted' | 'failed' | 'dismissed';
 
 // Native G2 drops emoji and check marks. Keep the original phone label intact.
 function lensLabel(input: string, index: number): string {
@@ -49,18 +50,22 @@ export function routineView({ items, selected }: Routine) {
   ];
 }
 
-export async function connectGlasses(onAction: (action: RoutineAction) => void) {
+export async function connectGlasses(
+  onAction: (action: RoutineAction) => void,
+  onExitStatus?: (status: ExitStatus) => void,
+) {
   const bridge = await waitForEvenAppBridge();
   let applied: ReturnType<typeof routineView> | undefined;
+  let latest: Routine | undefined;
   let disposed = false;
   let overlay = false;
   let disconnected = false;
   let generation = 0;
   let connection = 0;
   let queue = Promise.resolve();
+  let exitRequest: { pending: boolean } | undefined;
 
-  function render(routine: Routine): Promise<void> {
-    const target = routineView(routine);
+  function sendFrame(target: ReturnType<typeof routineView>): Promise<void> {
     const revision = ++generation;
     const session = connection;
     const stale = () => disposed || overlay || disconnected || revision !== generation;
@@ -101,8 +106,48 @@ export async function connectGlasses(onAction: (action: RoutineAction) => void) 
     return send;
   }
 
+  function render(routine: Routine): Promise<void> {
+    latest = routine;
+    return sendFrame(routineView(routine));
+  }
+
+  async function requestExit() {
+    if (exitRequest?.pending) return;
+    const request = { pending: true };
+    exitRequest = request;
+    onExitStatus?.('requested');
+    // Mode 1 delegates confirmation to Even. A positive acknowledgment is
+    // only receipt. The wearer can still cancel, so keep subscriptions alive.
+    let accepted = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      accepted = await Promise.race([
+        bridge.shutDownPageContainer(1),
+        // A dropped acknowledgment must not suppress future double presses.
+        new Promise<false>(resolve => { timeout = setTimeout(() => resolve(false), 3000); }),
+      ]);
+    } catch { /* An interrupted bridge can reject instead of returning false. */ }
+    finally { clearTimeout(timeout); }
+    if (exitRequest !== request) return;
+    request.pending = false;
+    if (accepted || overlay) {
+      onExitStatus?.('accepted');
+      return;
+    }
+    exitRequest = undefined;
+    onExitStatus?.('failed');
+    // Do not close immediately or show an imitation exit dialog. The next
+    // gesture can retry the native request or continue using the checklist.
+    if (latest) {
+      const hint = routineView(latest).map(slot => slot.containerName === 'gesture'
+        ? { ...slot, content: 'Exit unavailable   ·   Double-tap to retry' }
+        : slot);
+      await sendFrame(hint).catch(() => console.warn('G2 exit hint unavailable.'));
+    }
+  }
+
   const stopEvents = bridge.onEvenHubEvent(event => {
-    if (disposed || event.menuItemClickEvent || event.listEvent) return;
+    if (disposed || event.menuItemClickEvent) return;
     switch (event.sysEvent?.eventType) {
       case Event.ABNORMAL_EXIT_EVENT:
       case Event.SYSTEM_EXIT_EVENT:
@@ -116,15 +161,22 @@ export async function connectGlasses(onAction: (action: RoutineAction) => void) 
         return;
       case Event.FOREGROUND_EXIT_EVENT:
         overlay = false;
+        if (exitRequest) {
+          exitRequest = undefined;
+          onExitStatus?.('dismissed');
+        }
         if (!disconnected) onAction('resume');
         return;
     }
     if (overlay || disconnected) return;
     const action = glassesInputAction(event);
+    // The documented envelope is sysEvent. Accept an explicit double press
+    // on text/list as well, without treating zero-valued list events as taps.
     if (action === 'doubleClick') {
-      // This is always the root page. Even OS owns confirmation and cancellation.
-      void bridge.shutDownPageContainer(1).catch(() => undefined);
-    } else if (applied) {
+      void requestExit();
+      return;
+    }
+    if (applied && !event.listEvent) {
       // Protobuf may omit CLICK_EVENT (zero). A real temple/ring source is
       // sufficient in that case. Ignore untyped, sourceless startup events.
       if (action === 'click' && (event.sysEvent?.eventType === Event.CLICK_EVENT ||
@@ -141,6 +193,7 @@ export async function connectGlasses(onAction: (action: RoutineAction) => void) 
       if (!disconnected) {
         disconnected = true;
         overlay = false;
+        exitRequest = undefined;
         generation++;
         connection++;
         applied = undefined;
@@ -155,6 +208,7 @@ export async function connectGlasses(onAction: (action: RoutineAction) => void) 
   function dispose() {
     if (disposed) return;
     disposed = true;
+    exitRequest = undefined;
     stopEvents();
     stopStatus();
   }

@@ -174,6 +174,13 @@ async function testRoutine(browser, width) {
     assert.match(await buttons.nth(2).innerText(), /Backpack/);
     await event({ sysEvent: { eventType: OS.DOUBLE_CLICK_EVENT } });
     await page.waitForFunction(() => window.exitMode === 1);
+    if (await page.locator('#exit').count()) {
+      await page.getByText('Exit requested on G2', { exact: true }).waitFor();
+      await event({ sysEvent: { eventType: OS.FOREGROUND_ENTER_EVENT } });
+      await event({ sysEvent: { eventType: OS.FOREGROUND_EXIT_EVENT } });
+      await page.getByText('Double-tap to exit', { exact: true }).waitFor();
+      assert.equal(await page.locator('#list [aria-checked=true]').count(), 0);
+    }
     await layout('new day');
     console.log(`Passed at ${width}px with simulated Even gestures and local storage`);
   } catch (error) {
