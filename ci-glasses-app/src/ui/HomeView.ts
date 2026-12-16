@@ -20,7 +20,7 @@ function moment(
   state: string,
   description: string,
   accent = false
-): { card: HTMLElement; state: HTMLElement } {
+): { card: HTMLElement; state: HTMLElement; description: HTMLElement } {
   const card = element('article', `home-moment${accent ? ' home-moment--accent' : ''}`);
   const top = element('div', 'home-moment__top');
   top.append(element('span', 'home-moment__number', number));
@@ -28,15 +28,16 @@ function moment(
   top.append(stateEl);
   card.append(top);
   card.append(element('h2', 'home-moment__title', title));
-  card.append(element('p', 'home-moment__description', description));
-  return { card, state: stateEl };
+  const descriptionEl = element('p', 'home-moment__description', description);
+  card.append(descriptionEl);
+  return { card, state: stateEl, description: descriptionEl };
 }
 
 export class HomeView {
   private el: HTMLElement;
   private bridgeState: HTMLElement;
   private askState: HTMLElement;
-  private memoryState: HTMLElement;
+  private askDescription: HTMLElement;
 
   constructor(container: HTMLElement, openAsk: OpenView, openSettings: OpenView) {
     this.el = element('div', 'home-view');
@@ -57,13 +58,13 @@ export class HomeView {
 
     hero.append(element('h1', 'home-hero__title', 'Your day, in sight.'));
     hero.append(element('p', 'home-hero__description',
-      'Use Ask with a connected backend. Today, Place + Go and agent continuity are in progress.'));
+      'Ask aloud from your phone or G2. Short answers appear on the glasses when paired.'));
 
     const actions = element('div', 'home-hero__actions');
-    const ask = element('button', 'home-hero__primary', 'Open Ask  ↗');
+    const ask = element('button', 'home-hero__primary', 'Ask a question  ↗');
     ask.type = 'button';
     ask.addEventListener('click', openAsk);
-    const settings = element('button', 'home-hero__secondary', 'Set up connection');
+    const settings = element('button', 'home-hero__secondary', 'Set up Ask');
     settings.type = 'button';
     settings.addEventListener('click', openSettings);
     actions.append(ask, settings);
@@ -71,24 +72,23 @@ export class HomeView {
     this.el.append(hero);
 
     const sectionHead = element('div', 'home-section-head');
-    sectionHead.append(element('span', '', 'YOUR COMPANION'));
-    sectionHead.append(element('span', '', 'FOUR MOMENTS'));
+    sectionHead.append(element('span', '', 'EXPLORE'));
+    sectionHead.append(element('span', '', 'NOW + NEXT'));
     this.el.append(sectionHead);
 
     const grid = element('div', 'home-moments');
-    const today = moment('01', 'Today', 'WIDGET PLANNED',
-      'One next action at a glance. Account-bound Portal and Memory data still need a Widget.');
-    this.memoryState = element('div', 'home-moment__detail', 'MEMORY ROUTE UNVERIFIED');
-    today.card.append(this.memoryState);
+    const today = moment('01', 'Today', 'PLANNED',
+      'A daily view of your next step is planned here.');
 
-    const askCard = moment('02', 'Ask', 'ROUTE UNVERIFIED',
-      'Voice questions use the configured backend. Test the connection and both microphones before a live demo.', true);
+    const askCard = moment('02', 'Ask', 'CHECK CONNECTION',
+      'Connect an AI service in Settings, then ask from your phone or G2.', true);
     this.askState = askCard.state;
+    this.askDescription = askCard.description;
 
-    const place = moment('03', 'Place + Go', 'PHONE HANDOFF',
-      'Capture in Scan on your phone. Place recall and Compass guidance on this HUD are in development.');
-    const agents = moment('04', 'Agents', 'NATIVE MODE',
-      'Pair Even Terminal separately for live coding. Companion agent status on this HUD is in development.');
+    const place = moment('03', 'Place + Go', 'PHONE APP',
+      'Companion Scan is a separate phone app. Place recall and Compass on G2 are planned.');
+    const agents = moment('04', 'Agents', 'SEPARATE APP',
+      'Even Terminal runs separately. Companion controls for coding agents are planned.');
 
     grid.append(today.card, askCard.card, place.card, agents.card);
     this.el.append(grid);
@@ -96,21 +96,18 @@ export class HomeView {
   }
 
   setBridgeReady(ready: boolean): void {
-    this.bridgeState.textContent = ready ? 'EVEN APP BRIDGE' : 'OPEN IN EVEN APP';
+    this.bridgeState.textContent = ready ? 'IN EVEN APP' : 'OPEN IN EVEN APP';
     this.bridgeState.classList.toggle('home-hero__bridge--ready', ready);
   }
 
   updateCapabilities(model: HomeCapabilities): void {
-    this.askState.textContent = model.ask === 'route-verified'
-      ? 'HUB ROUTE VERIFIED'
-      : model.ask === 'backend-reachable'
-        ? 'ENDPOINT RESPONDED'
-        : 'ROUTE UNVERIFIED';
-    this.memoryState.textContent = model.memory === 'route-advertised'
-      ? 'MEMORY ROUTE ADVERTISED'
-      : model.memory === 'not-advertised'
-        ? 'MEMORY ROUTE NOT ADVERTISED'
-        : 'MEMORY ROUTE UNVERIFIED';
+    const responded = model.ask !== 'unverified';
+    // A capability or OPTIONS probe only proves a service responded, not a
+    // completed voice turn, Memory recall, or a paired glasses display.
+    this.askState.textContent = responded ? 'SERVICE RESPONDED' : 'CHECK CONNECTION';
+    this.askDescription.textContent = responded
+      ? 'The service responded. Try a short question to check voice and G2 display.'
+      : 'Connect an AI service in Settings, then ask from your phone or G2.';
   }
 
   show(): void { this.el.style.display = 'flex'; }

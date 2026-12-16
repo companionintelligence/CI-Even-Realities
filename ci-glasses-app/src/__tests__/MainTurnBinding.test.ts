@@ -192,7 +192,7 @@ describe('Main turn binding', () => {
     await vi.waitFor(() => expect(state.hud).toHaveBeenCalledWith('🤔 Thinking...'));
     currentSettings().set({ baseUrl: 'https://new.example.test' });
     releaseThinking();
-    await vi.waitFor(() => expect(document.querySelector('.status-bar__text')?.textContent).toBe('Connected'));
+    await vi.waitFor(() => expect(document.querySelector('.status-bar__text')?.textContent).toBe('Even app ready'));
     expect(state.send).not.toHaveBeenCalled();
   });
 
@@ -218,7 +218,7 @@ describe('Main turn binding', () => {
     await vi.waitFor(() => expect(state.promptCard).toHaveBeenCalledOnce());
     currentSettings().set({ baseUrl: 'https://new.example.test' });
     releasePrompt();
-    await vi.waitFor(() => expect(document.querySelector('.status-bar__text')?.textContent).toBe('Connected'));
+    await vi.waitFor(() => expect(document.querySelector('.status-bar__text')?.textContent).toBe('Even app ready'));
     expect(document.querySelector('.glasses-preview__content')?.textContent).not.toContain('ACTION REQUEST');
     expect(document.body.textContent).not.toContain('private action');
   });
@@ -235,7 +235,7 @@ describe('Main turn binding', () => {
     await vi.waitFor(() => expect(state.hud).toHaveBeenCalledWith('⏳ private old task'));
     currentSettings().set({ baseUrl: 'https://new.example.test' });
     releaseStatus();
-    await vi.waitFor(() => expect(document.querySelector('.status-bar__text')?.textContent).toBe('Connected'));
+    await vi.waitFor(() => expect(document.querySelector('.status-bar__text')?.textContent).toBe('Even app ready'));
     expect(document.querySelector('.glasses-preview__content')?.textContent).not.toContain('private old task');
   });
 
@@ -248,10 +248,10 @@ describe('Main turn binding', () => {
       binding: { issuer: 'https://hub.ci.computer/api/auth', clientId: 'ci-even' },
     });
     requiredElement('.chip').click();
-    await vi.waitFor(() => expect(document.body.textContent).toContain('What time is it right now?'));
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Make a short five-item checklist for a day trip.'));
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     expect(await store.forceRefresh()).toBeUndefined();
-    expect(document.body.textContent).not.toContain('What time is it right now?');
+    expect(document.body.textContent).not.toContain('Make a short five-item checklist for a day trip.');
     expect(state.ttsStop).toHaveBeenCalled();
     expect(state.reset).toHaveBeenCalled();
   });

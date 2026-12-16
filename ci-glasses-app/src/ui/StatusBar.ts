@@ -99,7 +99,9 @@ export class StatusBar {
   private render(): void {
     const labels: Record<AppStatus, string> = {
       disconnected: 'Glasses not connected',
-      connected: 'Connected',
+      // Main marks this state when the Even app bridge resolves; it does not
+      // establish that a physical G2 has paired.
+      connected: 'Even app ready',
       recording: '🎙 Recording...',
       processing: '⏳ Transcribing...',
       thinking: '🤔 Thinking...',
@@ -115,6 +117,8 @@ export class StatusBar {
 
     this.indicator.className = `status-bar__indicator ${indicatorClass[this.status]}`.trim();
     this.textEl.textContent = labels[this.status];
-    this.modelEl.textContent = this.modelName;
+    this.modelEl.textContent = this.modelName === 'ci-companion'
+      ? 'Companion'
+      : this.modelName;
   }
 }

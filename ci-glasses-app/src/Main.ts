@@ -803,8 +803,8 @@ async function main(): Promise<void> {
   chatView.addMessage({
     role: 'system',
     content: bridge
-      ? '✅ Even app bridge ready. Tap for phone mic or long-press the G2 touchbar for glasses mic.'
-      : '⚠️ Running in browser mode (Even Hub bridge not available).',
+      ? '✅ Even app ready. Tap the phone mic or long-press the G2 touchbar to ask.'
+      : '⚠️ Open in Even to use the G2 microphone and display.',
     timestamp: new Date(),
   });
 
