@@ -41,6 +41,7 @@ export class ChatView {
   private glassesOrbit: HTMLElement;
   private glassesPreview: HTMLElement;
   private glassesContext: HTMLElement;
+  private hint = document.createElement('div');
   private messages: ChatMessage[] = [];
   private onMicStart?: OnMicStartCallback;
   private onMicStop?: OnMicStopCallback;
@@ -126,9 +127,10 @@ export class ChatView {
     this.micBtn.setAttribute('aria-label', 'Start phone recording');
     this.micBtn.innerHTML = micSvg('idle');
 
-    const hint = document.createElement('div');
+    const hint = this.hint;
     hint.className = 'chat-hint';
-    hint.textContent = 'Tap the phone mic or hold the G2 touchbar.';
+    hint.setAttribute('role', 'status');
+    this.voiceFeedback();
     compose.insertBefore(this.micBtn, this.sendBtn);
     controls.append(compose, hint);
 
@@ -142,6 +144,13 @@ export class ChatView {
   onMicStarted(cb: OnMicStartCallback): void { this.onMicStart = cb; }
   onMicStopped(cb: OnMicStopCallback): void { this.onMicStop = cb; }
   onQuickActionPicked(cb: OnQuickActionCallback): void { this.onQuickAction = cb; }
+
+  showConversation(messages: ReadonlyArray<ChatMessage>): void {
+    this.clearConversation();
+    for (const message of messages) this.addMessage(message);
+    this.setStreaming(false);
+    this.updateGlassesPreview('Hold to ask', '');
+  }
 
   addMessage(msg: ChatMessage): void {
     this.messages.push(msg);
@@ -161,6 +170,7 @@ export class ChatView {
 
   /** Remove prior-account chat and HUD preview when the recipient changes. */
   clearConversation(): void {
+    this.voiceFeedback();
     this.messages = [];
     this.messagesEl.replaceChildren(this.emptyEl);
     this.emptyEl.prepend(this.previewWrapper);
@@ -223,6 +233,11 @@ export class ChatView {
     this.micBtn.title = label;
   }
 
+  /** Only stage labels belong here. Never retain a recording or transcript. */
+  voiceFeedback(stage?: string): void {
+    this.hint.textContent = stage ?? 'Tap the phone mic or hold the G2 touchbar.';
+  }
+
   setProcessingState(processing: boolean): void {
     this.micBtn.classList.toggle('mic-btn--processing', processing);
     this.micBtn.disabled = processing;
@@ -231,7 +246,10 @@ export class ChatView {
     if (!processing) this.setStreaming(false);
   }
 
-  show(): void { this.el.style.display = 'flex'; }
+  show(): void {
+    this.el.style.display = 'flex';
+    this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+  }
   hide(): void { this.el.style.display = 'none'; }
 
   private bindMicButton(): void {

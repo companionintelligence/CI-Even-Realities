@@ -39,6 +39,7 @@ export type BackendKind =
   | 'claude-cli'
   | 'codex-cli'
   | 'openclaw'
+  | 'opencode'
   | 'hermes'
   | 'memory'
   | 'auto';
@@ -101,6 +102,9 @@ export interface BackendConfig {
 
 const STORAGE_KEY = 'ci-glasses-config';
 export const CES_BRIDGE = 'https://ci-glasses-bridge-ces-g2-demo-hub-x.ci0.pw';
+export function isDemoBridge(url: string): boolean {
+  try { return new URL(url).origin === CES_BRIDGE; } catch { return false; }
+}
 export const CES_WHISPER_MODEL = 'Systran/faster-whisper-tiny';
 
 const DEFAULT_CONFIG: BackendConfig = {

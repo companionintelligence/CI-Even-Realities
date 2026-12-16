@@ -20,6 +20,7 @@ const HUB_ROUTED_KINDS = new Set<BackendConfig['backendKind']>([
   'claude-cli',
   'codex-cli',
   'openclaw',
+  'opencode',
   'local-llm',
   'hermes',
   'memory',
@@ -88,6 +89,11 @@ export class ApiAdapter {
   clearHistory(): void {
     this.chatCompletions.clearHistory();
     this.responsesApi.clearContext();
+  }
+
+  restoreConversation(messages: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>): void {
+    this.responsesApi.clearContext();
+    this.chatCompletions.restoreConversation(messages);
   }
 
   async *sendMessage(userText: string, signal?: AbortSignal): AsyncGenerator<string> {

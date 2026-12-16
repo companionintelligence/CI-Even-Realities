@@ -58,6 +58,20 @@ export class ChatCompletions {
     return this.history;
   }
 
+  /** Only replay complete pairs in a deliberately reopened, same-recipient chat. */
+  restoreConversation(messages: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>): void {
+    this.clearHistory();
+    const pairs: Message[] = [];
+    for (let i = 1; i < messages.length; i++) {
+      const user = messages[i - 1], reply = messages[i];
+      if (user.role === 'user' && reply.role === 'assistant' && reply.content.trim()) {
+        pairs.push({ role: 'user', content: user.content }, { role: 'assistant', content: reply.content });
+      }
+    }
+    const count = Math.max(0, Math.floor(this.config.maxHistoryMessages / 2)) * 2;
+    this.history = count ? pairs.slice(-count) : [];
+  }
+
   /**
    * Backwards-compatible text-only generator. Equivalent to filtering
    * `sendEvents` to text deltas; preserved so existing callers that only

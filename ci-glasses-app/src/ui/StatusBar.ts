@@ -36,7 +36,7 @@ export class StatusBar {
     this.textEl = document.createElement('span');
     this.textEl.className = 'status-bar__text';
 
-    this.modelEl = document.createElement('span');
+    this.modelEl = document.createElement('button');
     this.modelEl.className = 'status-bar__model';
 
     this.hudEl = document.createElement('span');
@@ -57,6 +57,11 @@ export class StatusBar {
   setModel(model: string): void {
     this.modelName = model;
     this.render();
+  }
+
+  onChooseTarget(open: () => void): void {
+    this.modelEl.onclick = open;
+    this.modelEl.title = 'Choose an agent or model';
   }
 
   setStatus(status: AppStatus): void {
@@ -120,5 +125,6 @@ export class StatusBar {
     this.modelEl.textContent = this.modelName === 'ci-companion'
       ? 'Companion'
       : this.modelName;
+    this.modelEl.setAttribute('aria-label', 'Choose an agent or model. Current selection ' + this.modelEl.textContent);
   }
 }

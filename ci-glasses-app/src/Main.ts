@@ -19,6 +19,7 @@
 import '@fontsource-variable/manrope';
 
 import './ui/styles.css';
+import './ui/conversations.css';
 
 import {
   waitForEvenAppBridge,
@@ -26,7 +27,7 @@ import {
 } from '@evenrealities/even_hub_sdk';
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
 
-import { Settings, CES_BRIDGE, CES_WHISPER_MODEL, type BackendKind } from './config/Settings.ts';
+import { Settings, isDemoBridge, CES_WHISPER_MODEL, type BackendKind } from './config/Settings.ts';
 import { launchConfig } from './config/LaunchOverrides.ts';
 import { ApiAdapter } from './ai/ApiAdapter.ts';
 import { CaptureError, MicCapture } from './audio/MicCapture.ts';
@@ -41,6 +42,9 @@ import { StatusBar } from './ui/StatusBar.ts';
 import { HomeView } from './ui/HomeView.ts';
 import { fromConnectionResult, UNVERIFIED_HOME_CAPABILITIES } from './companion/HomeCapabilities.ts';
 import { ChatView } from './ui/ChatView.ts';
+import { ConversationView } from './ui/ConversationView.ts';
+import { Conversations, currentTarget, sameTarget, targetLabel } from './companion/Conversations.ts';
+import { HubDirectory, DirectoryUnavailable, type HubTarget, type HubConversation, type ConversationSummary } from './ai/HubDirectory.ts';
 import { SettingsView, type AuthPanel } from './ui/SettingsView.ts';
 import { OidcClient } from './auth/OidcClient.ts';
 import { AuthStore } from './auth/AuthStore.ts';
@@ -65,6 +69,7 @@ function answerContext(kind: BackendKind): string {
     'claude-cli': 'CLAUDE CLI',
     'codex-cli': 'CODEX CLI',
     openclaw: 'OPENCLAW',
+    opencode: 'OPENCODE',
     hermes: 'HERMES',
     memory: 'MEMORY',
     auto: 'AUTO ROUTE',
@@ -200,15 +205,15 @@ async function main(): Promise<void> {
 
   const homeTab = document.createElement('button');
   homeTab.className = 'tab-bar__tab tab-bar__tab--active';
-  homeTab.textContent = '◈ Home';
+  homeTab.textContent = 'Chats';
 
   const chatTab = document.createElement('button');
   chatTab.className = 'tab-bar__tab';
-  chatTab.textContent = '↗ Ask';
+  chatTab.textContent = 'Ask';
 
   const settingsTab = document.createElement('button');
   settingsTab.className = 'tab-bar__tab';
-  settingsTab.textContent = '⚙️ Settings';
+  settingsTab.textContent = 'Settings';
 
   tabBar.appendChild(homeTab);
   tabBar.appendChild(chatTab);
@@ -228,15 +233,49 @@ async function main(): Promise<void> {
   const homeView = new HomeView(viewContainer, showChat, showSettings, showMemory);
   const chatView = new ChatView(viewContainer, statusBar);
   const settingsView = new SettingsView(viewContainer, settings, adapter, authPanel);
+  const conversations = new Conversations();
+  let targets: HubTarget[] = [];
+  let lastRows: ConversationSummary[] = [];
+  let directoryVersion = 0;
+  let detailVersion = 0;
+  let switchingChat = false;
+  let archiveEnabled = false;
+  let directoryChecked = false;
+  let lensPicker: { items: HubTarget[]; index: number; binding: TurnBinding } | undefined;
+  const inbox = new ConversationView(viewContainer, currentTarget(settings.get()), {
+    start: (target) => selectConversation(target),
+    open: row => { void openConversation(row); },
+    refresh: () => { void refreshDirectory(); },
+    settings: showSettings, guide: showGuide, ask: showChat,
+  });
+  settingsView.onChooseTarget(showPicker);
+  statusBar.onChooseTarget(showPicker);
+  homeView.hide();
+  function renderInbox(): void {
+    const current = currentTarget(settings.get());
+    const route = targets.find(t => sameTarget(t, current)) ?? current;
+    statusBar.setModel(route.kind === 'local-llm' ? targetLabel(route) : route.label);
+    inbox.update(route, sessionId, conversations.rows(), targets);
+  }
   function conversationIdentity(): string {
     const c = settings.get();
     return JSON.stringify([
-      c.baseUrl, c.backendKind, c.model, c.authMode, c.apiKey,
+      c.baseUrl, c.backendKind, c.model, c.authMode, c.apiKey, c.apiMode, c.useMemory,
       c.oidcIssuer, c.oidcClientId, c.oidcScope,
       authStore.getSessionEpoch(),
     ]);
   }
   function clearPrivateConversation(): void {
+    lensPicker = undefined;
+    directoryVersion++;
+    detailVersion++;
+    if (!switchingChat) {
+      conversations.clear();
+      lastRows = [];
+      inbox.clear(currentTarget(settings.get()));
+      targets = [];
+      archiveEnabled = directoryChecked = false;
+    }
     currentAbortController?.abort();
     currentAbortController = null;
     activeTurnMarker = null;
@@ -250,6 +289,7 @@ async function main(): Promise<void> {
     statusBar.setStatus(bridge ? 'connected' : 'disconnected');
     // Remove an old owner's permission card from the physical display too.
     void renderer?.resetSession().catch(() => undefined);
+    renderInbox();
   }
   let displayedIdentity = conversationIdentity();
   settings.subscribe(() => {
@@ -257,6 +297,8 @@ async function main(): Promise<void> {
     if (next !== displayedIdentity) {
       displayedIdentity = next;
       clearPrivateConversation();
+    } else if (sessionBinding && !activeCapture && !activeTurnMarker && !micProcessing && !activePrompt) {
+      sessionBinding = captureTurnBinding(settings, tokenProvider);
     }
   });
   authStore.subscribeSessionChanges(() => {
@@ -279,14 +321,30 @@ async function main(): Promise<void> {
   settingsView.hide();
 
   function showHome(): void {
+    lensPicker = undefined;
     homeTab.classList.add('tab-bar__tab--active');
     chatTab.classList.remove('tab-bar__tab--active');
     settingsTab.classList.remove('tab-bar__tab--active');
-    homeView.show();
+    homeView.hide();
+    inbox.show();
+    renderInbox();
+    void refreshDirectory();
     chatView.hide();
     settingsView.hide();
   }
+  function showPicker(): void {
+    showHome();
+    inbox.showPicker();
+  }
+  function showGuide(): void {
+    lensPicker = undefined;
+    inbox.hide();
+    homeView.show();
+  }
   function showChat(): void {
+    lensPicker = undefined;
+    inbox.hide();
+    detailVersion++;
     homeTab.classList.remove('tab-bar__tab--active');
     chatTab.classList.add('tab-bar__tab--active');
     settingsTab.classList.remove('tab-bar__tab--active');
@@ -295,6 +353,9 @@ async function main(): Promise<void> {
     settingsView.hide();
   }
   function showSettings(): void {
+    lensPicker = undefined;
+    inbox.hide();
+    detailVersion++;
     homeTab.classList.remove('tab-bar__tab--active');
     settingsTab.classList.add('tab-bar__tab--active');
     chatTab.classList.remove('tab-bar__tab--active');
@@ -303,8 +364,215 @@ async function main(): Promise<void> {
     chatView.hide();
   }
 
+  // A stale network reply cannot repopulate a different owner's inbox.
+  function directoryFor(binding: TurnBinding): HubDirectory {
+    return new HubDirectory(settings.get(), binding.provider,
+      () => isTurnBindingCurrent(binding, settings, tokenProvider));
+  }
+  function isListed(target: HubTarget): boolean {
+    return targets.some(row => sameTarget(row, target) ||
+      (isDemoBridge(settings.get().baseUrl) && row.kind === 'local-llm' &&
+        target.kind === row.kind && target.model === 'ci-companion' && row.model === 'ci-companion:latest'));
+  }
+
+  async function refreshDirectory(): Promise<void> {
+    const cfg = settings.get();
+    const version = ++directoryVersion;
+    const binding = captureTurnBinding(settings, tokenProvider);
+    const current = () => version === directoryVersion && isTurnBindingCurrent(binding, settings, tokenProvider);
+    if (untrustedBackendOverride || (cfg.authMode === 'oidc' && !authStore.isSignedIn())) {
+      inbox.announce(untrustedBackendOverride ? 'Simulator connection' : 'Sign in to see your Hub chats.', true);
+      return;
+    }
+    if (cfg.authMode !== 'oidc' && cfg.backendKind === 'openai') {
+      inbox.announce('Direct API connection. Open Settings to connect a Hub.', true);
+      return;
+    }
+    inbox.announce('Checking your Hub…');
+    const directory = directoryFor(binding);
+    try {
+      const result = await directory.targets();
+      if (!current()) return;
+      targets = result;
+      directoryChecked = true;
+      renderInbox();
+      if (cfg.authMode === 'oidc') {
+        const rows = await directory.conversations().catch(() => null);
+        if (!current()) return;
+        if (!rows) {
+          archiveEnabled = false;
+          conversations.sync([]);
+          lastRows = [];
+          renderInbox();
+          inbox.announce('Showing chats from this app session. Hub history unavailable.');
+          return;
+        }
+        archiveEnabled = true;
+        lastRows = rows;
+        conversations.sync(rows);
+        const id = inbox.viewing;
+        if (id && rows.some(row => row.id === id)) {
+          const navigation = inbox.navigation;
+          const thread = await directory.conversation(id).catch(() => null);
+          if (!current()) return;
+          if (thread && navigation === inbox.navigation) inbox.refreshDetail(thread);
+        }
+      }
+      inbox.announce(!isListed(currentTarget(cfg))
+        ? targetLabel(currentTarget(cfg)) + ' isn’t listed. Choose another destination.'
+        : cfg.authMode === 'oidc' ? '' : 'Chats from this app session only.');
+      renderInbox();
+      if (archiveEnabled) scheduleRefresh(version);
+    } catch (e) {
+      if (!current()) return;
+      archiveEnabled = false;
+      conversations.sync([]);
+      // Bridge 0.1.1 has no directory and may silently substitute a different
+      // backend. Permit only the known local route on this specific demo Hub.
+      if (e instanceof DirectoryUnavailable && isDemoBridge(cfg.baseUrl)) {
+        const result = await adapter.testConnection().catch(() => undefined);
+        if (!current()) return;
+        targets = result?.hub?.kinds.includes('local-llm')
+          ? [{ kind: 'local-llm', model: 'ci-companion', label: 'Companion' }] : [];
+        directoryChecked = true;
+        inbox.announce(isListed(currentTarget(cfg))
+          ? 'This Hub supports local chat. History stays in this app session.'
+          : 'Choose Companion. This Hub has no agent directory.');
+      } else {
+        targets = [];
+        directoryChecked = true;
+        inbox.announce('Hub directory unavailable. Check the connection and refresh.', true);
+      }
+      renderInbox();
+    }
+  }
+
+  function scheduleRefresh(version: number): void {
+    window.setTimeout(async () => {
+      if (version !== directoryVersion || !inbox.visible || !inbox.el.isConnected ||
+          document.hidden || !archiveEnabled) return;
+      const binding = captureTurnBinding(settings, tokenProvider);
+      const current = () => version === directoryVersion && isTurnBindingCurrent(binding, settings, tokenProvider);
+      try {
+        const directory = directoryFor(binding);
+        const navigation = inbox.navigation;
+        const rows = await directory.conversations();
+        if (!current()) return;
+        const id = inbox.viewing;
+        const detail = rows.find(row => row.id === id);
+        const prior = lastRows.find(row => row.id === id);
+        if (JSON.stringify(rows) !== JSON.stringify(lastRows)) {
+          conversations.sync(rows);
+          lastRows = rows;
+          renderInbox();
+        }
+        if (detail && (detail.updatedAt !== prior?.updatedAt || detail.status !== prior?.status)
+            && inbox.visible && navigation === inbox.navigation) {
+          const chat = await directory.conversation(detail.id);
+          if (!current()) return;
+          if (inbox.visible && navigation === inbox.navigation) inbox.refreshDetail(chat);
+        }
+        scheduleRefresh(version);
+      } catch {
+        if (current()) inbox.announce('Live updates paused. Refresh to reconnect.');
+      }
+    }, 6000);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && inbox.visible && inbox.el.isConnected) void refreshDirectory();
+  });
+
+  async function openConversation(row: ConversationSummary): Promise<void> {
+    if (row.id === sessionId && activeTurnMarker) { showChat(); return; }
+    const request = ++detailVersion;
+    const navigation = inbox.navigation;
+    const binding = captureTurnBinding(settings, tokenProvider);
+    const current = () => request === detailVersion && inbox.visible && navigation === inbox.navigation &&
+      isTurnBindingCurrent(binding, settings, tokenProvider);
+    let thread = conversations.getLocal(row.id);
+    if (conversations.fromHub(row.id)) {
+      try {
+        thread = await directoryFor(binding).conversation(row.id);
+      } catch {
+        if (current()) inbox.announce('Couldn’t open this chat. Refresh to check your Hub.');
+        return;
+      }
+    }
+    if (!current() || !thread || !sameTarget(row, thread) || row.useMemory !== thread.useMemory) return;
+    if (thread.status === 'active' || (activeTurnMarker && !canLeaveStream() && !inbox.viewing)) {
+      inbox.showDetail(thread);
+      return;
+    }
+    if (thread.useMemory !== settings.get().useMemory) {
+      inbox.showDetail(thread);
+      inbox.announce('This chat uses a different Memory setting. Match it in Settings to continue.', true);
+      return;
+    }
+    selectConversation({ kind: thread.kind, model: thread.model, label: targetLabel(thread) }, thread);
+  }
+
+  // A Hub-owned SSE turn keeps running when its viewer detaches. Local
+  // recording, non-streaming turns and permission prompts cannot be detached.
+  function canLeaveStream(): boolean {
+    const cfg = settings.get();
+    return archiveEnabled && cfg.streaming && conversations.fromHub(sessionId) &&
+      ['local-llm', 'openai', 'hermes', 'openclaw', 'opencode'].includes(cfg.backendKind);
+  }
+
+  function selectConversation(target: HubTarget, thread?: HubConversation): void {
+    if (target.kind === 'opencode' && settings.get().useMemory) {
+      inbox.announce('Turn off Memory augmentation before using OpenCode.', true);
+      return;
+    }
+    if (activeCapture || micProcessing || activePrompt || (activeTurnMarker && !canLeaveStream())) {
+      inbox.announce('Finish the current turn before changing the G2 destination.');
+      return;
+    }
+    if (!isListed(target) || untrustedBackendOverride) {
+      if (thread) inbox.showDetail(thread);
+      inbox.announce('This destination isn’t listed. Refresh your Hub before continuing.');
+      return;
+    }
+    switchingChat = true;
+    try {
+      const cfg = settings.get();
+      if (!sameTarget(target, currentTarget(cfg)) || cfg.apiMode !== 'completions') {
+        settings.set({ backendKind: target.kind, model: target.model, apiMode: 'completions' });
+        adapter.updateConfig(settings.get());
+        settingsView.refresh();
+      } else {
+        // Invalidate pending SDK callbacks even on a same-model switch.
+        if (activeTurnMarker) settings.set({});
+        clearPrivateConversation();
+      }
+    } finally { switchingChat = false; }
+    sessionId = thread?.id ?? newSessionId();
+    sessionBinding = captureTurnBinding(settings, tokenProvider);
+    if (thread) {
+      conversations.remember(thread);
+      adapter.restoreConversation(thread.messages);
+    }
+    chatView.showConversation((thread?.messages ?? []).map(m => ({...m, timestamp: new Date(m.timestamp)})));
+    renderInbox();
+    showChat();
+    const selectedBinding = sessionBinding;
+    void safeHud(() => showHudStatus('Hold to ask', targetLabel(target).slice(0, 30), selectedBinding));
+  }
+
+  async function drawLensPicker(): Promise<void> {
+    const picker = lensPicker;
+    if (!picker || !isTurnBindingCurrent(picker.binding, settings, tokenProvider)) return;
+    const target = picker.items[picker.index];
+    const name = targetLabel(target).replace(/[\r\n]/g, ' ').slice(0, 38);
+    const count = (picker.index + 1) + ' / ' + picker.items.length;
+    await safeHud(() => showHudStatus(name + '\nSwipe to browse · Tap for new chat', count, picker.binding));
+  }
+
   /** The Home handoff selects the existing Hub Memory route for the next turn. */
   function showMemory(): void {
+    const memory = targets.find(target => target.kind === 'memory');
+    if (memory) { selectConversation(memory); return; }
+    if (isDemoBridge(settings.get().baseUrl)) { showPicker(); return; }
     if (untrustedBackendOverride || menuCapabilities.ask !== 'route-verified' ||
         menuCapabilities.memory !== 'route-advertised') {
       showSettings();
@@ -334,7 +602,7 @@ async function main(): Promise<void> {
   document.getElementById('splash')?.remove();
 
   // Update model display in status bar
-  statusBar.setModel(settings.get().model);
+  renderInbox();
 
   // ── SDK Bridge ────────────────────────────────────────────────────────────
   let bridge: EvenAppBridge | null = null;
@@ -368,7 +636,7 @@ async function main(): Promise<void> {
       );
       refreshTokenProvider();
       settingsView.refresh();
-      statusBar.setModel(settings.get().model);
+      renderInbox();
     } catch (e) {
       console.warn('Auth storage upgrade failed:', e);
     }
@@ -392,10 +660,8 @@ async function main(): Promise<void> {
     });
 
     // `?screen=prompt` — render a synthetic permission_prompt card so the
-    // simulator can capture portal screenshots. Disabled in production by
-    // the absence of the query param. The fake prompt cannot be approved
-    // (there's no live agent backing it).
-    if (screen === 'prompt') {
+    // simulator can capture portal screenshots. Development builds only.
+    if (import.meta.env.DEV && screen === 'prompt') {
       activePrompt = {
         id: 'demo-prompt',
         approveOption: 'approve',
@@ -416,7 +682,7 @@ async function main(): Promise<void> {
     }
     // `?screen=stream&q=<text>` — fire a real query through the configured
     // backend on boot so the simulator can capture a mid-stream HUD frame.
-    if (screen === 'stream') {
+    if (import.meta.env.DEV && untrustedBackendOverride && screen === 'stream') {
       const q = params.get('q') ?? 'What is bluetooth low energy in one short sentence?';
       // Defer slightly so the bridge has settled before we kick off the stream.
       setTimeout(() => { void sendToAI(q); }, 250);
@@ -429,7 +695,20 @@ async function main(): Promise<void> {
         // A menu click is not a page tap, approval, or mic event. Keep a
         // pending action or recording visible rather than replacing its card.
         if (menuAction && !activePrompt && !activeCapture && !micProcessing && !activeTurnMarker) {
+          lensPicker = undefined;
           const menuBinding = captureTurnBinding(settings, tokenProvider);
+          if (menuAction === 'agents') {
+            showPicker();
+            const items = targets.filter(t => t.kind !== 'opencode' || !settings.get().useMemory);
+            if (!items.length) {
+              await safeHud(() => showHudStatus('Check Hub access on phone', 'Agents', menuBinding));
+              return;
+            }
+            const current = currentTarget(settings.get());
+            lensPicker = { items, index: Math.max(0, items.findIndex(t => sameTarget(t, current))), binding: menuBinding };
+            await drawLensPicker();
+            return;
+          }
           const selectedBackend = untrustedBackendOverride
             ? effectiveCfg.backendKind
             : settings.get().backendKind;
@@ -447,6 +726,27 @@ async function main(): Promise<void> {
       }
       const inputAction = glassesInputAction(event);
       const micAction = glassesMicAction(event);
+
+      // The Agents menu selects a new destination. Never record, submit a
+      // question or approve a tool from the selection gesture.
+      if (lensPicker && !activePrompt) {
+        const picker = lensPicker;
+        if (!isTurnBindingCurrent(picker.binding, settings, tokenProvider) ||
+            !inbox.visible || inbox.el.dataset.mode !== 'picker') {
+          lensPicker = undefined;
+        } else if (inputAction === 'scrollUp' || inputAction === 'scrollDown') {
+          picker.index = (picker.index + (inputAction === 'scrollDown' ? 1 : -1) + picker.items.length) % picker.items.length;
+          await drawLensPicker();
+          return;
+        } else if (inputAction === 'click') {
+          lensPicker = undefined;
+          const selected = picker.items[picker.index];
+          if (isListed(selected)) selectConversation(selected);
+          else await safeHud(() => showHudStatus('Refresh on your phone', 'Agents', picker.binding));
+          return;
+        } else if (micAction) return;
+        else if (inputAction === 'doubleClick') lensPicker = undefined;
+      }
 
       // Tap (click) — DENY active prompt if one is showing, else next page.
       // Deny on single-tap is deliberate: an accidental brush of the touchbar
@@ -502,6 +802,10 @@ async function main(): Promise<void> {
     chatView.updateGlassesPreview('Glasses not connected', 'OFFLINE');
   }
 
+  // Resolve the account before reading private Hub data. Discovery must never
+  // delay subscription to physical touchbar events.
+  if (inbox.visible) void refreshDirectory();
+
   // ── Voice pipeline ────────────────────────────────────────────────────────
   /**
    * Fire a HUD update without letting a render failure break the app flow.
@@ -527,8 +831,38 @@ async function main(): Promise<void> {
     chatView.updateGlassesPreview(message, context);
   }
 
+  function checkDestination(): boolean {
+    const cfg = settings.get();
+    if (untrustedBackendOverride) return true;
+    if (cfg.authMode === 'oidc' && !authStore.isSignedIn()) {
+      chatView.setMicState('idle');
+      statusBar.setStatus(bridge ? 'connected' : 'disconnected');
+      const binding = captureTurnBinding(settings, tokenProvider);
+      void safeHud(() => showHudStatus('Sign in on your phone', '', binding));
+      settingsView.refresh();
+      showSettings();
+      return false;
+    }
+    if (!isDemoBridge(cfg.baseUrl)) return true;
+    const target = currentTarget(cfg);
+    if (directoryChecked ? isListed(target) && !(cfg.backendKind === 'opencode' && cfg.useMemory)
+      : cfg.backendKind === 'local-llm' && ['ci-companion', 'ci-companion:latest'].includes(cfg.model)) return true;
+    const message = target.label.slice(0, 28) + ' unavailable. Choose on phone.';
+    chatView.setMicState('idle');
+    statusBar.setStatus(bridge ? 'connected' : 'disconnected');
+    const binding = captureTurnBinding(settings, tokenProvider);
+    void safeHud(() => showHudStatus(message, '', binding));
+    showPicker();
+    inbox.announce(message);
+    return false;
+  }
+
   async function handleMicStart(source: MicSource): Promise<void> {
     if (activeCapture || micProcessing) return;
+    if (activePrompt || activeTurnMarker || !checkDestination()) {
+      chatView.setMicState('idle');
+      return;
+    }
     const mic = source === 'glasses' ? glassesMic : phoneMic;
     if (!mic) {
       chatView.setMicState('idle');
@@ -541,11 +875,14 @@ async function main(): Promise<void> {
       return;
     }
     const binding = captureTurnBinding(settings, tokenProvider);
+    if (source === 'glasses') showChat();
+    chatView.voiceFeedback(source === 'glasses' ? 'G2 hold detected · Waiting for audio' : 'Starting phone microphone…');
     let opened = false;
     let received = false;
     const indicateAudio = () => {
       received = true;
       if (!opened || activeCapture?.binding !== binding) return;
+      chatView.voiceFeedback(source === 'glasses' ? 'Listening on G2 · Release to send' : 'Listening on phone · Tap to send');
       void safeHud(() => showHudStatus(
         source === 'phone' ? 'Listening on phone…' : 'Listening on G2…', '', binding
       ));
@@ -571,6 +908,7 @@ async function main(): Promise<void> {
       activeCapture = null;
       statusBar.setStatus('connected');
       chatView.setMicState('idle');
+      if (isTurnBindingCurrent(binding, settings, tokenProvider)) chatView.voiceFeedback('Check mic access in Even');
       await safeHud(() => showHudStatus('Check mic access in Even', '', binding));
     }
   }
@@ -595,9 +933,10 @@ async function main(): Promise<void> {
       const audioBuffer = await capture.mic.stopCapture(250);
       assertTurnBindingCurrent(capture.binding, settings, tokenProvider);
       stage = 'speech';
+      chatView.voiceFeedback('Audio received · Transcribing…');
       void safeHud(() => showHudStatus('Transcribing…', '', capture.binding));
       const cfg = settings.get();
-      const model = cfg.baseUrl.replace(/\/+$/, '') === CES_BRIDGE ? CES_WHISPER_MODEL : undefined;
+      const model = isDemoBridge(cfg.baseUrl) ? CES_WHISPER_MODEL : undefined;
       const whisper = new WhisperSTT(cfg.baseUrl, cfg.apiKey, model, capture.binding.provider, cfg.authMode,
         () => isTurnBindingCurrent(capture.binding, settings, tokenProvider));
       userText = await whisper.transcribe(audioBuffer, 'wav');
@@ -621,6 +960,7 @@ async function main(): Promise<void> {
       } else if (stage === 'speech' && e instanceof SyntaxError) {
         message = 'Invalid speech response';
       }
+      chatView.voiceFeedback(message);
       await safeHud(() => showHudStatus(message, '', capture.binding));
       if (!isTurnBindingCurrent(capture.binding, settings, tokenProvider)) return;
       statusBar.setStatus('connected');
@@ -631,6 +971,7 @@ async function main(): Promise<void> {
     }
 
     if (!userText.trim()) {
+      chatView.voiceFeedback('No speech detected');
       await safeHud(() => showHudStatus('No speech detected', '', capture.binding));
       if (!isTurnBindingCurrent(capture.binding, settings, tokenProvider)) return;
       statusBar.setStatus('connected');
@@ -642,10 +983,15 @@ async function main(): Promise<void> {
       chatView.setProcessingState(false);
       return;
     }
+    chatView.voiceFeedback('Transcribed · Waiting for a reply');
     await sendToAI(userText, capture.binding);
   }
 
   async function sendToAI(userText: string, inheritedBinding?: TurnBinding): Promise<void> {
+    if (activePrompt || activeCapture || micProcessing || activeTurnMarker || !checkDestination()) {
+      if (inheritedBinding) chatView.setProcessingState(false);
+      return;
+    }
     const binding = inheritedBinding ?? captureTurnBinding(settings, tokenProvider);
     if (!isTurnBindingCurrent(binding, settings, tokenProvider)) return;
     const turnMarker = Symbol('g2-turn');
@@ -664,6 +1010,8 @@ async function main(): Promise<void> {
       activePrompt = null;
     }
     const turnSessionId = sessionId;
+    if (!inheritedBinding) chatView.voiceFeedback();
+    chatView.setProcessingState(true);
     currentAbortController = new AbortController();
     const { signal } = currentAbortController;
     statusBar.setStatus('thinking');
@@ -683,6 +1031,8 @@ async function main(): Promise<void> {
       return;
     }
 
+    conversations.begin(turnSessionId, turnConfig, userText);
+    renderInbox();
     chatView.addMessage({
       role: 'user',
       content: userText,
@@ -715,7 +1065,9 @@ async function main(): Promise<void> {
       if (!force && now - lastDisplayFlush < DISPLAY_THROTTLE_MS) return;
       lastDisplayFlush = now;
       try {
-        const context = answerContext(selectedKind);
+        const context = isListed(currentTarget(turnConfig))
+          ? targetLabel({kind: selectedKind, model: turnConfig.model}).slice(0, 30)
+          : answerContext(selectedKind);
         await renderer.displayText(fullResponse, context);
         assertTurnBindingCurrent(binding, settings, tokenProvider);
         chatView.updateGlassesPreview(fullResponse, context);
@@ -809,6 +1161,7 @@ async function main(): Promise<void> {
         // skeleton and replaces a permission prompt or status with a blank.
         if (!activePrompt) {
           const retry = 'No reply. Please ask again.';
+          chatView.voiceFeedback(retry);
           chatView.updateLastAssistantMessage(retry);
           await safeHud(() => showHudStatus(retry, '', binding));
         }
@@ -816,6 +1169,8 @@ async function main(): Promise<void> {
       }
       await flushGlasses(true);
       assertTurnBindingCurrent(binding, settings, tokenProvider);
+      conversations.finish(turnSessionId, fullResponse, true);
+      chatView.voiceFeedback();
 
       if (turnConfig.ttsEnabled && fullResponse) {
         tts.setEnabled(true);
@@ -831,12 +1186,19 @@ async function main(): Promise<void> {
         chatView.updateLastAssistantMessage('(cancelled)');
         return;
       }
-      const errMsg = e instanceof Error ? e.message : String(e);
-      console.error('AI request failed:', e);
-      chatView.updateLastAssistantMessage(`❌ Error: ${errMsg}`);
-      await safeHud(() => showHudStatus(errMsg.slice(0, 60), 'ERROR', binding));
+      // Downstream errors can contain provider secrets or raw payloads.
+      const status = e instanceof Error ? /^Chat Completions error (\d+)/.exec(e.message)?.[1] : undefined;
+      const errMsg = status === '401' ? 'Sign in again on your phone.'
+        : status === '400' || status === '403' || status === '404'
+        ? 'Destination unavailable. Choose another in Chats.'
+        : 'No reply. Check your Hub and try again.';
+      chatView.voiceFeedback(errMsg);
+      chatView.updateLastAssistantMessage(errMsg);
+      await safeHud(() => showHudStatus(errMsg, 'ERROR', binding));
     } finally {
       if (activeTurnMarker === turnMarker) {
+        conversations.finish(turnSessionId, '', false);
+        renderInbox();
         activeTurnMarker = null;
         currentAbortController = null;
         statusBar.setStatus(bridge ? 'connected' : 'disconnected');
@@ -913,7 +1275,7 @@ async function main(): Promise<void> {
 
   // Keep status bar model in sync when settings change
   window.addEventListener('storage', () => {
-    statusBar.setModel(settings.get().model);
+    renderInbox();
   });
 }
 

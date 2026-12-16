@@ -121,6 +121,7 @@ vi.mock('../ai/ApiAdapter.ts', () => ({
     updateConfig() { /* no-op */ }
     setTokenProvider() { /* no-op */ }
     clearHistory() { /* no-op */ }
+    restoreConversation() { /* no-op */ }
     async cancelSession() { state.cancel(); }
     async testConnection() { return state.testConnection(); }
     async approvePrompt(...args: unknown[]) { return state.approve(...args); }
@@ -140,11 +141,19 @@ vi.mock('../ai/ApiAdapter.ts', () => ({
   },
 }));
 
-async function boot() {
+async function boot(signedIn = true) {
   document.body.innerHTML = '<div id="app"></div>';
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1; });
   await import('../Main.ts');
   await vi.waitFor(() => expect(state.bridgeEvent).not.toBeNull());
+  if (signedIn) {
+    await currentAuthStore().signIn({
+      accessToken: 'test-user', tokenType: 'Bearer', expiresAt: Date.now() + 3600_000,
+      binding: { issuer: 'https://hub.companionintel.com/api/auth', clientId: 'ci-even' },
+    });
+    state.reset.mockClear();
+    state.ttsStop.mockClear();
+  }
   return requiredElement('.mic-btn');
 }
 
@@ -196,7 +205,7 @@ describe('Main turn binding', () => {
 
   it('keeps gesture handling live after a failed display startup and recovers on a menu write', async () => {
     state.init.mockResolvedValue(false);
-    await boot();
+    await boot(false);
     const warning = requiredElement('.status-bar__hud-warning');
     await vi.waitFor(() => expect(warning.style.display).toBe(''));
     expect(document.querySelector('.glasses-preview__content')?.textContent).toBe('Display unavailable');
@@ -209,11 +218,89 @@ describe('Main turn binding', () => {
     let finish!: (ready: boolean) => void;
     const startup = new Promise<boolean>(resolve => { finish = resolve; });
     state.init.mockReturnValue(startup);
-    await boot();
+    await boot(false);
     currentSettings().set({ baseUrl: 'https://new.example.test' });
     finish(true);
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(document.querySelector('.glasses-preview__content')?.textContent).toBe('Session changed');
+  });
+
+  async function signedInDirectory() {
+    const targets = [
+      { kind: 'local-llm', model: 'ci-companion:latest', label: 'Companion' },
+      { kind: 'hermes', model: 'hermes-agent', label: 'Hermes' },
+    ];
+    const row = {
+      id: 'hub-23', kind: 'hermes', model: 'hermes-agent', title: 'Afternoon plans',
+      useMemory: false, updatedAt: 101, status: 'complete',
+    };
+    const messages = [
+      { role: 'user', content: 'Afternoon plans', timestamp: 100 },
+      { role: 'assistant', content: 'An afternoon walk', timestamp: 101 },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/v1/targets')) return Response.json({ targets });
+      if (url.endsWith('/v1/conversations')) return Response.json({ conversations: [row] });
+      if (url.endsWith('/v1/conversations/hub-23')) return Response.json({ conversation: { ...row, messages } });
+      throw new Error('unexpected URL');
+    }));
+    await currentAuthStore().signIn({
+      accessToken: 'fixture', tokenType: 'Bearer', expiresAt: Date.now() + 3600_000,
+      binding: { issuer: 'https://hub.companionintel.com/api/auth', clientId: 'ci-even' },
+    });
+    requiredElement('.tab-bar__tab').click();
+    await vi.waitFor(() => expect(document.querySelector('.inbox__row')?.textContent).toContain('Afternoon plans'));
+  }
+
+  it('browses Hub agents on G2 without recording, submitting or approving when selecting', async () => {
+    await boot();
+    await signedInDirectory();
+    const { OsEventTypeList } = await import('@evenrealities/even_hub_sdk');
+    await bridgeEvent()({ menuItemClickEvent: { itemID: 105 } });
+    expect(state.hud).toHaveBeenCalledWith(expect.stringContaining('Swipe to browse'));
+    await bridgeEvent()({ sysEvent: { eventType: OsEventTypeList.LONG_PRESS_EVENT } });
+    await bridgeEvent()({ textEvent: { eventType: OsEventTypeList.SCROLL_BOTTOM_EVENT } });
+    expect(state.hud).toHaveBeenCalledWith(expect.stringContaining('Hermes'));
+    await bridgeEvent()({ sysEvent: { eventType: OsEventTypeList.CLICK_EVENT } });
+    expect(currentSettings().get()).toMatchObject({ backendKind: 'hermes', model: 'hermes-agent' });
+    expect(state.send).not.toHaveBeenCalled();
+    expect(state.startCount).toBe(0);
+    expect(state.approve).not.toHaveBeenCalled();
+  });
+
+  it('restores only the selected Hub chat and retains its session on a playback edit', async () => {
+    await boot();
+    await signedInDirectory();
+    requiredElement('.inbox__row').click();
+    await vi.waitFor(() => expect(document.querySelector('.message--assistant')?.textContent).toContain('An afternoon walk'));
+    expect(currentSettings().get().backendKind).toBe('hermes');
+    currentSettings().set({ ttsEnabled: false });
+    requiredElement('.chip').click();
+    await vi.waitFor(() => expect(state.send).toHaveBeenCalledOnce());
+    expect(state.send.mock.calls[0][2].session_id).toBe('hub-23');
+    await currentAuthStore().signOut();
+    expect(document.body.textContent).not.toContain('Afternoon plans');
+    expect(document.body.textContent).not.toContain('An afternoon walk');
+  });
+
+  it('sends a signed-out wearer to phone sign-in before opening either microphone', async () => {
+    const mic = await boot(false);
+    const { OsEventTypeList } = await import('@evenrealities/even_hub_sdk');
+    mic.click();
+    await bridgeEvent()({ sysEvent: { eventType: OsEventTypeList.LONG_PRESS_EVENT } });
+    expect(state.startCount).toBe(0);
+    expect(state.hud).toHaveBeenCalledWith('Sign in on your phone');
+    expect(document.querySelector<HTMLElement>('.settings-view')?.style.display).toBe('flex');
+  });
+
+  it('stops unavailable agent holds before capture and does not silently send to the default', async () => {
+    await boot();
+    currentSettings().set({ backendKind: 'hermes', baseUrl: currentSettings().get().baseUrl + '/' });
+    const { OsEventTypeList } = await import('@evenrealities/even_hub_sdk');
+    await bridgeEvent()({ sysEvent: { eventType: OsEventTypeList.LONG_PRESS_EVENT } });
+    expect(state.startCount).toBe(0);
+    expect(state.send).not.toHaveBeenCalled();
+    expect(state.hud).toHaveBeenCalledWith(expect.stringContaining('unavailable'));
   });
 
   it('keeps a G2 recording through a ring release and sends one question on temple release', async () => {

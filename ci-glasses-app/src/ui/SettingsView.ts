@@ -6,6 +6,7 @@
  */
 
 import type { Settings, BackendConfig } from '../config/Settings.ts';
+import { isDemoBridge } from '../config/Settings.ts';
 import type { ApiAdapter } from '../ai/ApiAdapter.ts';
 import { hubPresets, type HubService } from '../config/HubPresets.ts';
 
@@ -76,6 +77,12 @@ export class SettingsView {
     this.render();
   }
 
+  private chooseTarget?: () => void;
+  onChooseTarget(open: () => void): void {
+    this.chooseTarget = open;
+    this.render();
+  }
+
   private render(): void {
     this.el.innerHTML = '';
     const cfg = this.settings.get();
@@ -89,9 +96,9 @@ export class SettingsView {
     // ── Backend section ──────────────────────────────────────────────────────
     const backendSection = this.makeSection('AI Backend');
 
-    backendSection.appendChild(
-      this.makeKindPicker(cfg.backendKind)
-    );
+    if (!this.chooseTarget || !isDemoBridge(cfg.baseUrl)) {
+      backendSection.appendChild(this.makeKindPicker(cfg.backendKind));
+    }
 
     backendSection.appendChild(
       this.makeTextRow('Backend URL', 'baseUrl', cfg.baseUrl, {
@@ -267,7 +274,7 @@ export class SettingsView {
   private makeAccountSection(): HTMLElement {
     const auth = this.auth!;
     const cfg = this.settings.get();
-    const section = this.makeSection('Account · CES 0.5.5');
+    const section = this.makeSection('Account · CES 0.5.6');
 
     const signedIn = auth.isSignedIn();
 
@@ -550,7 +557,8 @@ export class SettingsView {
     row.className = 'settings-row';
     const label = document.createElement('div');
     label.className = 'settings-row__label';
-    label.textContent = 'Quick connect';
+    const directory = this.chooseTarget && isDemoBridge(cfg.baseUrl);
+    label.textContent = directory ? 'Agent or model' : 'Quick connect';
     row.appendChild(label);
     const hint = document.createElement('div');
     hint.className = 'settings-row__hint';
@@ -560,7 +568,16 @@ export class SettingsView {
 
     const grid = document.createElement('div');
     grid.className = 'kind-picker';
-    for (const preset of hubPresets(cfg.hubBaseUrl)) {
+    if (directory) {
+      hint.textContent = 'Pick a destination from this Hub to start a new conversation.';
+      const pick = document.createElement('button');
+      pick.type = 'button';
+      pick.className = 'btn btn--secondary';
+      pick.textContent = 'Choose agent or model';
+      pick.onclick = () => this.chooseTarget?.();
+      row.append(pick);
+    }
+    for (const preset of directory ? [] : hubPresets(cfg.hubBaseUrl)) {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'kind-card';
@@ -643,6 +660,7 @@ export class SettingsView {
       { value: 'local-llm',  name: 'Local LLM',   hint: 'Ollama / vLLM on your Hub' },
       { value: 'openai',     name: 'OpenAI-like', hint: 'Direct or any provider' },
       { value: 'hermes',     name: 'Hermes',      hint: 'Agent via agent-hub' },
+      { value: 'opencode',   name: 'OpenCode',    hint: 'Agent via your Hub' },
       { value: 'openclaw',   name: 'OpenClaw',    hint: 'Agent via agent-hub' },
       { value: 'memory',     name: 'Memory',      hint: 'CI-Server recall via hub' },
       { value: 'claude-cli', name: 'Claude Code', hint: 'via agent-hub' },

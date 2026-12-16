@@ -30,10 +30,18 @@ questions, use [CI support](https://ci.computer/support).
   its speech synthesis engine to speak the reply through the phone's audio
   route. Voice handling and playback depend on the phone and Even Hub host;
   spoken output after phone lock has not been verified for this package.
+- **Recent chats in the 0.5.6 beta** are available to the signed-in owner on
+  devices using the same Bridge. The updated Bridge keeps the latest 12 turns
+  of up to 32 conversations in memory. This includes typed questions, voice
+  transcripts, replies, destination names and timestamps. Entries expire
+  after one hour of inactivity and disappear on Bridge restart. The recent
+  chat list excludes recordings, system prompts and tool events. Separate
+  agents and model providers may retain their own copies.
+
 Settings, including the backend URL and any entered API key, persist in the
-phone WebView's local storage. Chat history is held in the running app and may
-also be retained by the backend you choose. Sign out in the Account section to
-remove the stored sign-in token set. The app source contains no analytics or
+phone WebView's local storage. The phone keeps recent chats in the running app.
+Signing out clears that view and the sign-in tokens. Bridge history expires
+separately. The app source contains no analytics or
 telemetry client. This disclosure does not make retention promises for a
 user-selected backend or the Even Realities host app.
 The general policy also describes other Companion Intelligence products whose
