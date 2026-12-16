@@ -18,7 +18,9 @@
     "qr": "evenhub qr --port 5173",
     "simulator": "evenhub-simulator http://localhost:5173/",
     "lint:canon": "ci-lint-canon . && node scripts/sync-brand.mjs --check",
-    "brand:sync": "node scripts/sync-brand.mjs"
+    "brand:sync": "node scripts/sync-brand.mjs",
+    "build:routines": "tsc --noEmit && vite build routines && node scripts/verify-routines.mjs",
+    "pack:routines": "npm run build:routines && cd routines && evenhub pack app.json dist --sdk-ver 0.0.16 --output ci-companion-routines.ehpk"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "^0.0.16",
