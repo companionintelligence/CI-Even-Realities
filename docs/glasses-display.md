@@ -64,9 +64,9 @@ const CHARS_PER_LINE    = Math.floor(DISPLAY_WIDTH_PX / (FONT_SIZE_PX * 0.55)); 
 ![Companion G2 phone front door in the Even Hub simulator](ui/g2-home-phone.png)
 
 The front door is a **phone WebView screenshot** from the desktop Even Hub
-simulator. Its top `Connected` label and `EVEN APP BRIDGE` badge refer to the
+simulator. Its top `Even app ready` label and `IN EVEN APP` badge refer to the
 simulated bridge. The four cards distinguish the current Ask flow, a planned
-Widget, phone handoffs, and the separate native Terminal mode. This is not a
+Today view, the separate Scan phone app, and native Even Terminal. This is not a
 physical G2 acceptance result.
 
 ![Companion HUD prompt preview in the Even Hub simulator](ui/g2-hud-phone-preview.png)

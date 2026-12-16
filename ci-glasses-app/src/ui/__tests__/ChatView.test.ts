@@ -23,6 +23,24 @@ describe('ChatView microphone control', () => {
   });
 });
 
+describe('ChatView starter questions', () => {
+  it('offers general tasks and forwards the selected prompt', () => {
+    const container = document.createElement('div');
+    const statusBar = { setStatus: vi.fn() } as unknown as StatusBar;
+    const chat = new ChatView(container, statusBar);
+    const onPick = vi.fn();
+    chat.onQuickActionPicked(onPick);
+
+    const chips = [...container.querySelectorAll<HTMLButtonElement>('.chip')];
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      'Pack for a day trip', 'Help me decide', 'Explain a term', 'Draft a message',
+    ]);
+    expect(container.textContent).not.toMatch(/weather|calendar|timer|recent notes/i);
+    chips[0]?.click();
+    expect(onPick).toHaveBeenCalledWith('Make a short five-item checklist for a day trip.');
+  });
+});
+
 describe('ChatView glasses preview', () => {
   it('removes prior-account chat and prompt text when the recipient changes', () => {
     const container = document.createElement('div');
