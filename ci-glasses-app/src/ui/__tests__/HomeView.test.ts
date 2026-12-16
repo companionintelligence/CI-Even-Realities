@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { HomeView } from '../HomeView.ts';
 
 describe('HomeView G2 front door', () => {
-  it('shows the four moments with plain planned and separate-app labels', () => {
+  it('shows the four moments and keeps Terminal setup closed by default', () => {
     const container = document.createElement('div');
     new HomeView(container, vi.fn(), vi.fn());
 
@@ -13,8 +13,33 @@ describe('HomeView G2 front door', () => {
     expect(container.textContent).toContain('CHECK CONNECTION');
     expect(container.textContent).toContain('PLANNED');
     expect(container.textContent).toContain('PHONE APP');
-    expect(container.textContent).toContain('SEPARATE APP');
+    expect(container.textContent).toContain('SET UP IN EVEN APP');
+    expect(container.querySelector<HTMLElement>('#home-terminal-setup')?.hidden).toBe(true);
     expect(container.textContent).not.toMatch(/route|widget|backend/i);
+  });
+
+  it('opens a native Terminal pairing handoff without requesting its token', () => {
+    const container = document.createElement('div');
+    new HomeView(container, vi.fn(), vi.fn());
+    const button = container.querySelector<HTMLButtonElement>('.home-moment__action');
+    const fetch = vi.fn();
+    const storageBefore = JSON.stringify({ ...localStorage });
+    vi.stubGlobal('fetch', fetch);
+    try {
+      button?.click();
+      expect(button?.getAttribute('aria-expanded')).toBe('true');
+      expect(container.querySelector<HTMLElement>('#home-terminal-setup')?.hidden).toBe(false);
+      expect(container.querySelector('#home-terminal-setup')?.textContent).toContain('OpenCode 2');
+      expect(container.querySelector('#home-terminal-setup')?.textContent).toContain('Agent discovery checks local software');
+      expect(container.querySelector('#home-terminal-setup input, #home-terminal-setup form')).toBeNull();
+      expect(container.querySelector('#home-terminal-setup a')).toBeNull();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(JSON.stringify({ ...localStorage })).toBe(storageBefore);
+      button?.click();
+      expect(container.querySelector<HTMLElement>('#home-terminal-setup')?.hidden).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('shows only observed route capability and opens the existing flows', () => {
