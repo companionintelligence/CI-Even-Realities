@@ -89,6 +89,21 @@ export class ConversationArchive {
   private readonly entries = new Map<string, Entry>();
   private expiry?: NodeJS.Timeout;
 
+  constructor(private readonly onRemove?: (id: string) => void) {}
+
+  private remove(id: string): void {
+    if (this.entries.delete(id)) this.onRemove?.(id);
+  }
+
+  forget(auth: Access, id: string): boolean {
+    this.prune();
+    const entry = this.entries.get(id);
+    if (!entry || entry.principal !== auth.principal || !visible(auth, entry)) return false;
+    this.remove(id);
+    this.prune();
+    return true;
+  }
+
   // One timer per archive. A stream can move the next deadline later, so
   // recheck timestamps on wakeup without capturing individual conversations.
   private scheduleExpiry(): void {
@@ -104,7 +119,7 @@ export class ConversationArchive {
   private prune(): void {
     const cutoff = Date.now() - IDLE_MS;
     for (const [id, entry] of this.entries) {
-      if (entry.updatedAt <= cutoff) this.entries.delete(id);
+      if (entry.updatedAt <= cutoff) this.remove(id);
     }
     if (this.entries.size === 0 && this.expiry) {
       clearTimeout(this.expiry);
@@ -167,7 +182,7 @@ export class ConversationArchive {
         // Keep live turns while there is completed history to evict.
         const oldest = [...this.entries.values()].find(e => e.status !== 'active');
         if (!oldest) return ignored;
-        this.entries.delete(oldest.id);
+        this.remove(oldest.id);
       }
       entry = { id, principal: auth.principal, kind, model, useMemory, updatedAt: Date.now(),
         generation, status: 'active', turns: [] };
