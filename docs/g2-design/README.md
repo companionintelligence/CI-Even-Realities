@@ -5,7 +5,7 @@ One app for the thing you are doing now. On the glasses, see the next step. Hold
 
 [Try the interaction study](prototype/index.html) · [See six native simulator frames](lens/frames.png) · [Compare Even apps](even-apps.md) · [Read the 83 AI profiles](even-ai-matrix.md) · [Compare other glasses](other-glasses.md) · [Read the privacy audit](privacy-architecture.md)
 
-This is an interactive design with fictional people, devices and sessions. It does not change the [Routines submission](../daily-utility-entry.md), connect to an account, invoke a model or install anything. The first screen shows a paired sample in mid-routine to make the controls easy to try. Choose **Offline** for the proposed first-run experience. Reset restores the sample.
+The [public 0.6.0 release](https://hub.evenrealities.com/catalogue/com.companionintelligence.ciglasses) is the [offline checklist](../daily-utility-entry.md). This interactive design uses fictional devices and sessions. It makes no network calls, invokes no models and installs nothing. The first screen shows a paired sample in mid-routine. Choose **Offline** for the proposed first run. Reset restores the sample.
 
 ![Six native simulator frames. Heading out, all set, parking recall, directions, a running build and listening](lens/frames.png)
 
@@ -23,6 +23,8 @@ The competitive advantage is being able to **return to a specific task**. Ask a 
 | Current task with a single inbox | Instant offline value, reliable return point, compatible with many destinations | Needs a clear gesture for switching and precise isolation between threads | **Build this** |
 
 ### Evidence behind the decisions
+
+The [56 public listings](even-catalogue.md) changed the emphasis of this design. [Agent Home](https://hub.evenrealities.com/catalogue/com.evenrealities.agenthome) already lists multiple backends, custom agents and session resume. [Local LLM](https://hub.evenrealities.com/catalogue/com.alexc.localllm) offers voice shortcuts to a self-hosted model pool. [Hermes Lens](https://hub.evenrealities.com/catalogue/com.pb208.evenhermes) can carry desktop sessions onto G2. Treat those as expectations. Lead the demo with a private everyday task that survives interruptions.
 
 The field guide separates 24 Even comparisons, some grouping related projects, from 40 other glasses workflows. A separate discovery index contains 205 links, including the 83 entries under AI in [Pangoleen's list](https://github.com/pangoleen/awesome-even-realities-g2). These sources overlap and cover products, samples, bridges and forks. No complete global registry exists in the sources we could verify. Public descriptions cannot establish current installability, latency or privacy. See [scope and limits](even-apps.md#scope).
 
@@ -61,6 +63,8 @@ One small image or native mark and three short native rows. The middle line is b
 Use Even's [contextual menu](https://hub.evenrealities.com/docs/build/contextual-menu) for Today, Chats, Ask, Recall and Go. Offline, show only Today and Pair on phone. Root double-tap always requests Even's native exit confirmation. Never infer an approval from a double-tap or button position. A host acknowledgment does not prove the dialog appeared. The interactive study simulates system UI and controls. Physical Beta exit, hold/release, R1 behavior and legibility in sunlight still require wearer testing.
 
 ### Everyday walkthrough
+
+**The CES sequence.** In the study choose **Recall → Pin for this session → Walk to West Hall**. Swipe down to the second step. Choose **Recall pinned note**. The glasses show where the car is parked, with Scan and its timestamp. Tap to resume the exact walking cue. Hold to ask the sample arithmetic question. Tap to return again. Open **Chats → Quick questions** and verify the absence of the parking details. A real demonstration requires the owner-controlled data path described below.
 
 1. **Leave.** Tap Wallet, then Work badge. The phone and G2 agree on All set. Lose the Hub and edit the list anyway.
 2. **Walk.** Choose Go. While Compass shows a turn, hold and release to ask “What's six plus seven?” See 13 and tap back to the same cue. In production only a fresh approved phone route should drive the display. When stale, hide the instruction and prompt the wearer to check the phone.

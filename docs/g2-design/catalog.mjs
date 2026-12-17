@@ -10,6 +10,9 @@ const read = name => readFileSync(file(name), 'utf8');
 const even = read('even-apps.md');
 const other = read('other-glasses.md');
 const matrix = read('even-ai-matrix.md');
+const catalogue = existsSync(file('even-catalogue.md')) ? read('even-catalogue.md') : null;
+const catalogueIntro = catalogue?.split(/^## /m, 1)[0].replace(/^# .+$/m, '').trim();
+const catalogueDate = catalogueIntro?.match(/\d+ [A-Z][a-z]+ \d{4}|\d{4}-\d{2}-\d{2}/)?.[0];
 const date = even.match(/\d+ [A-Z][a-z]+ \d{4}/)?.[0];
 if (!date || !other.includes(date)) throw Error('Check source dates before combining these reports.');
 
@@ -29,7 +32,8 @@ function sections(md, level) {
 const report = Object.fromEntries(sections(even, 2));
 const groups = [];
 const sources = {
-  all: 'All entries', native: 'Native Even', store: 'Store & publishers',
+  all: 'All entries', native: 'Native Even',
+  ...(catalogue !== null ? { live: 'Live catalogue' } : {}), store: 'Store & publishers',
   review: 'G2 project reviews', other: 'Other glasses', index: 'Community links', ai: 'AI project notes',
 };
 const compactSources = { ...sources, store: 'Store guides', review: 'G2 reviews', index: 'Community', ai: 'AI notes' };
@@ -43,10 +47,26 @@ function group(source, title, rows, expected, notes = false) {
   }
   groups.push({ source, title, rows, notes });
 }
-for (const [key, heading] of Object.entries({
-  native: 'Native Even experiences', store: 'Store and publisher references',
-  review: 'Projects worth reading before implementation',
-})) group(key, sources[key], table(report[heading]));
+group('native', sources.native, table(report['Native Even experiences']));
+const listings = new Set();
+if (catalogue !== null) {
+  for (const [heading, body] of sections(catalogue, 2)) {
+    const rows = table(body);
+    group('live', heading, rows);
+    for (const [name] of rows) {
+      const href = [...name.matchAll(link)][0]?.[2];
+      if (!href || !/^https:\/\/hub\.evenrealities\.com\/catalogue\/[^/?#]+\/?$/.test(href)) {
+        throw Error('Check the Even Hub catalogue URL for ' + name);
+      }
+      const id = new URL(href).pathname.split('/')[2];
+      if (listings.has(id)) throw Error('Duplicate catalogue entry ' + id);
+      listings.add(id);
+    }
+  }
+  if (!listings.size || !catalogueIntro) throw Error('Missing catalogue coverage or listings.');
+}
+group('store', sources.store, table(report['Store and publisher references']));
+group('review', sources.review, table(report['Projects worth reading before implementation']));
 for (const [heading, body] of sections(other, 2)) {
   if (!body.includes('| ---')) continue;
   const [title, expected] = heading.split(' · ');
@@ -75,7 +95,9 @@ for (const [index, [heading, body]] of indexGroups.entries()) {
   group('index', heading.replace(/ \(\d+\)$/, ''), rows, heading.match(/\((\d+)\)$/)?.[1], notes);
 }
 for (const url of profiles.keys()) if (!projects.has(url)) throw Error('Unmatched AI project ' + url);
-const reviews = groups.filter(g => g.source !== 'index').reduce((n, g) => n + g.rows.length, 0);
+const reviews = groups.filter(g => !['index', 'live'].includes(g.source)).reduce((n, g) => n + g.rows.length, 0);
+const liveScope = listings.size ? '<h3>Live catalogue · ' + listings.size + ' listings</h3><p>'
+  + inline(catalogueIntro) + '</p><p>This snapshot covers selected listings. Some also appear in other sources. Versions and availability can change.</p>' : '';
 const scope = table(report.Scope).map(([name, details]) =>
   '<h3>' + inline(name) + '</h3><p>' + inline(details) + '</p>').join('');
 const projectScope = sections(matrix, 2)[0][1].split('\n\n').map(p => '<p>' + inline(p) + '</p>').join('');
@@ -96,7 +118,7 @@ function renderGroup({ source, title, rows, notes }, index) {
       return '<li class="entry">' + inline(name) + '<small>' + escape(url.pathname.split('/')[1]) + '</small></li>';
     }
     const label = name.replace(link, '$1');
-    const project = notes ? [...name.matchAll(link)][0][0] : name;
+    const project = notes || source === 'live' ? [...name.matchAll(link)][0][0] : name;
     const evidence = name.slice(project.length).replace(/^ · /, '');
     const heading = inline(project) + (evidence ? '<small>' + inline(evidence) + '</small>' : '');
     const boundary = notes ? '<small>Processing</small><p class="boundary">' + inline(third) + '</p>' : '';
@@ -107,7 +129,8 @@ function renderGroup({ source, title, rows, notes }, index) {
       + '</div><p class="decision">' + inline(fourth ?? third) + '</p></li>';
   }).join('\n');
   return '<section class="group" data-source="' + source + '" data-id="' + index + '"' + (notes ? ' data-notes' : '') + '><h2>'
-    + (['other', 'index'].includes(source) ? '<small>' + sources[notes ? 'ai' : source] + '</small>' : '')
+    + (['live', 'other', 'index'].includes(source) ? '<small>' + sources[notes ? 'ai' : source]
+      + (source === 'live' && catalogueDate ? ' · ' + catalogueDate : '') + '</small>' : '')
     + escape(title) + ' <span>' + rows.length + '</span></h2><ul class="'
     + (isIndex && !notes ? 'projects' : 'reviews') + '">' + content + '</ul></section>';
 }
@@ -133,7 +156,7 @@ function guide() {
   function update() {
     const terms = normalize(q.value).trim().split(/\s+/);
     const count = { all: 0 };
-    let reviews = 0, links = 0;
+    let reviews = 0, listings = 0, links = 0;
     for (const group of groups) {
       const active = source.value === 'all' || source.value === group.source || (source.value === 'ai' && group.notes);
       const option = section.querySelector('[value="' + group.node.dataset.id + '"]');
@@ -152,6 +175,7 @@ function guide() {
       group.node.querySelector('h2 span').textContent = hits;
       if (!group.node.hidden) {
         if (group.source === 'index') links += hits;
+        else if (group.source === 'live') listings += hits;
         else reviews += hits;
       }
     }
@@ -160,10 +184,11 @@ function guide() {
       btn.querySelector('span').textContent = count[btn.dataset.filter] || 0;
     }
     const plural = (n, label) => n + ' ' + label + (n === 1 ? '' : 's');
-    el('count').textContent = [reviews && plural(reviews, 'comparison'), links && plural(links, 'project link')]
+    el('count').textContent = [reviews && plural(reviews, 'comparison'),
+      listings && plural(listings, 'live listing'), links && plural(links, 'project link')]
       .filter(Boolean).join('  ·  ') || 'No matches';
-    el('empty').hidden = !!(reviews || links);
-    el('labels').hidden = !reviews;
+    el('empty').hidden = !!(reviews || listings || links);
+    el('labels').hidden = !(reviews || listings);
     el('reset').hidden = !(q.value || source.value !== 'all' || section.value || privacy.checked);
   }
   function selectSource(id) {
@@ -215,7 +240,7 @@ function guide() {
         const details = row.querySelector(key);
         if (!details) continue;
         const title = document.createElement('small');
-        title.textContent = label;
+        title.textContent = key === 'h3' && row.closest('.group').dataset.source === 'live' ? 'Live catalogue' : label;
         article.append(title, details.cloneNode(true));
       }
       return article;
@@ -291,6 +316,7 @@ select{border:1px solid #9cb9b0;border-radius:8px;padding:8px 9px;width:100%;mar
 kbd{border:1px solid var(--rule);padding:2px 8px;border-radius:5px;font:600 14px Manrope,system-ui}
 .tools{background:var(--paper);position:sticky;top:0;z-index:2;padding-top:6px}
 .summary{min-height:49px;color:var(--sub);font-size:14px;font-weight:650}
+#reset{flex:none}
 #reset,#again{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .row,#labels{display:grid;grid-template-columns:1.02fr 1.4fr 1.45fr;gap:clamp(16px,2.4vw,36px)}
 #labels{position:sticky;top:109px;background:var(--ink);padding:12px 14px;color:#e2efe8;letter-spacing:.08em}
@@ -392,7 +418,7 @@ main{gap:0}
 <select id="section" aria-label="Group"><option value="">All groups</option>${groups.map((g, i) => '<option value="' + i + '">' + escape(g.title) + '</option>').join('')}</select>
 <label class="privacy"><input id="privacy" type="checkbox">Data &amp; privacy</label>
 <p class="tips">Find privacy terms in comparisons and show AI notes, including gaps in processing details.</p>
-<p class="tips">The ${profiles.size} AI projects are part of the ${projects.size} community links. Projects can overlap with reviews. Source links open online.</p>
+<p class="tips">The ${profiles.size} AI projects are part of the ${projects.size} community links. Sources can overlap. Source links open online.</p>
 </aside>
 <div>
 <div class="tools">
@@ -411,15 +437,16 @@ ${groupPages.slice(firstProject).join('\n')}</div>
 <dialog id="scope" aria-labelledby="scopeTitle">
 <header><h2 id="scopeTitle">About the research</h2><button class="close" aria-label="Close details">×</button></header>
 <p>${inline(even.split('\n')[2])} The same app may appear in several comparisons. The community appendix is a separate discovery list. Links point to external sources. Searches and selections stay in this page, with no network requests or saved history.</p>
+${liveScope}
 ${scope}
 <h3>AI project notes</h3>${projectScope}
 <h3>Other glasses</h3><p>${inline(other.split('\n')[2])}</p>
 <h3>Coverage limits</h3><p>${inline(limits)}</p>
 <h3>G2 interaction constraints</h3><p>${inline(report['Rendering and controls'])}</p>
-<h3>Data and privacy</h3><p>The filter includes all ${profiles.size} AI project notes because each describes processing or identifies missing information. It also matches terms about recording, sharing, permissions, transcripts, memory and processing in the ${reviews} comparisons. Absence of a match tells you nothing about a product’s privacy. Verify the selected provider, storage and retention before using personal data.</p>
+<h3>Data and privacy</h3><p>The filter includes all ${profiles.size} AI project notes because each describes processing or identifies missing information. It also matches terms about recording, sharing, permissions, transcripts, memory and processing in the ${reviews} comparisons${listings.size ? ' and ' + listings.size + ' live listings' : ''}. Absence of a match tells you nothing about a product’s privacy. Verify the selected provider, storage and retention before using personal data.</p>
 </dialog>
 <script>(${guide.toString()})();</script>
 </body></html>`;
 mkdirSync(dirname(output), { recursive: true });
 writeFileSync(output, html);
-console.log('Generated', output, 'with', reviews, 'comparisons and', projects.size, 'project links including', profiles.size, 'AI notes.');
+console.log('Generated', output, 'with', reviews, 'comparisons,', listings.size, 'live listings and', projects.size, 'project links including', profiles.size, 'AI notes.');

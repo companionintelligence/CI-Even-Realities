@@ -2,14 +2,15 @@
 
 Public evidence reviewed **16 December 2026**. This is a product comparison. None of these third-party apps was installed, traffic-inspected or tested on hardware for this review.
 
-**Build the conversation picker first.** A wearer can already choose a custom agent in Even AI or follow a coding session in Terminal. The missing step is finding a particular task across machines, returning to its original conversation and seeing what needs an answer. Keep the offline routine available before pairing. Show destination, task and state in three short lines on the glasses.
+**Build the conversation picker as part of an everyday task.** A wearer can choose a custom agent in Even AI, follow a coding session in Terminal or use [Agent Home](https://hub.evenrealities.com/catalogue/com.evenrealities.agenthome) for multiple backends. Companion should preserve the exact step while the wearer recalls a fact, checks a session or briefly asks a direct model. Keep the routine available before pairing. Show destination, task and state in three short lines on the glasses.
 
 ## Scope
 
 | Source | Coverage and limits |
 | --- | --- |
 | Even’s support center and published Terminal package | Nine native features and entry points below. Includes related settings and widgets. These counts refer to surfaces, not separate installs. |
-| [Even Hub catalogue](https://hub.evenrealities.com/catalogue) and [Glassilo’s G2 index](https://glassilo.com/smart-glasses/even-g2/apps/) | The official page exposed no complete listing in the public text view. Glassilo showed 214 G2 records and 26 in its [AI filter](https://glassilo.com/apps/uses/ai-assistants/?model=even-g2). The related links include non-AI utilities, development projects and cross-device links. The comparison below links 23 individual Even Hub records there and several publisher guides. Current installability varies. |
+| [Even Hub catalogue](https://hub.evenrealities.com/catalogue) | Checked 56 public descriptions and versions while signed out. Search terms included AI, agent, assistant, memory, chat, Hermes, OpenClaw, OpenCode, model, LLM, terminal, Claude, Codex, Gemini, transcription, AI assistant, Ollama and meeting. At most six hits appeared for each search. |
+| [Glassilo’s G2 index](https://glassilo.com/smart-glasses/even-g2/apps/) | The index showed 214 G2 records and 26 in its [AI filter](https://glassilo.com/apps/uses/ai-assistants/?model=even-g2). The related links include non-AI utilities, development projects and cross-device links. The comparison below links 23 individual Even Hub records there and several publisher guides. Current installability varies. |
 | [Pangoleen’s G2 community list](https://github.com/pangoleen/awesome-even-realities-g2) | 205 distinct project URLs indexed below. All 83 AI and agent entries, 47 of 53 terminal and coding references, all 37 voice and transcription entries and 38 adjacent projects. These include clients, bridges, prototypes and forks. The six exclusions were four developer guides or build tools and two generic GitHub clients. |
 | [AugmentArena](https://augmentarena.com/apps/for/even-realities-g2) and [July store snapshot](https://note.com/gpsnmeajp/n/naa666a683cda) | Cross-checks for name variants, projects outside AI categories and older listings. AugmentArena’s 162 records included 29 tagged assistants, with forks and unrelated utilities. |
 

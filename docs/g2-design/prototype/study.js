@@ -479,6 +479,7 @@ function showNote() {
     info('G2 preview', '<span id="preview">' + esc(excerpt(m.body)) + '</span>') +
     btn('recall', icon('glasses') + 'Recall once on G2', 'primary block') +
     btn('pin', s.pinned === s.note ? 'Unpin from G2' : 'Pin for this session', 'secondary block') +
+    (s.pinned === s.note ? line('go', 'go', 'Walk to West Hall', 'Try recall during guidance') : '') +
     '<p class="small space">No agent gets this note. Menu → Recall shows a pinned excerpt until you exit or disconnect.</p>' +
     btn('forget', 'Forget this note', 'link block')
   );
@@ -600,11 +601,14 @@ function phone() {
               'step:' + i,
               'go',
               step,
-              i === s.step ? 'Now on G2' : 'Step ' + (i + 1),
+              i === s.step ? 'Current route step' : 'Step ' + (i + 1),
               i === s.step ? flag('Now') : '',
             ),
           )
           .join('') +
+        (s.pinned >= 0
+          ? btn('pinned', icon('memory') + 'Recall pinned note', 'primary block')
+          : '') +
         btn('tab:today', 'End guidance', 'secondary block')
       );
     case 'blocked':
@@ -935,6 +939,15 @@ function scene(v) {
     s.feedback = 'Try a sample pairing to use this feature. The checklist works without a Hub.';
     return;
   }
+  if (s.base === 'go' && v === 'Recall' && s.pinned >= 0) {
+    showPinned();
+    return;
+  }
+  if (s.base === 'go' && v === 'Ask') {
+    s.lens = 'ask';
+    s.feedback = 'Hold to ask ' + dest().name + '. Tap to resume guidance.';
+    return;
+  }
   tab('today');
   s.scene = v;
   if (v === 'Ask') {
@@ -944,6 +957,7 @@ function scene(v) {
   }
   if (v === 'Go') {
     s.lens = s.base = 'go';
+    s.tab = 'today';
     s.view = 'route';
   }
   if (v === 'Recall') {
@@ -960,6 +974,13 @@ function scene(v) {
     s.lens = 'switch';
     s.choice = s.active;
   }
+}
+function showPinned() {
+  if (!s.online || s.pinned < 0) return;
+  s.note = s.pinned;
+  s.lens = 'recall';
+  s.feedback = 'Direct from Memory. Tap to return or wait 12 seconds. No agent received this note.';
+  expire();
 }
 function swipe(d) {
   const len = s.labels.length;
@@ -995,9 +1016,7 @@ function tap() {
         s.lens = 'ask';
         s.feedback = 'Hold to ask ' + dest().name + '. Tap back to your current task.';
       } else if (v === 'Recall' && s.pinned >= 0) {
-        s.note = s.pinned;
-        s.lens = 'recall';
-        expire();
+        showPinned();
       } else scene(v);
       break;
     }
@@ -1203,6 +1222,9 @@ function act(full) {
       s.origin = a === 'scan' ? 'Scan' : a === 'save' ? dest().name : 'Phone';
       s.noteText = a === 'scan' ? 'Booth 412 · West Hall' : a === 'save' ? chat().turns.at(-1)[1] : '';
       s.view = 'compose';
+      break;
+    case 'pinned':
+      showPinned();
       break;
     case 'pin':
       s.pinned = s.pinned === s.note ? -1 : s.note;
