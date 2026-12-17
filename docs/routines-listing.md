@@ -1,6 +1,6 @@
 # CI Companion 0.6.0 · Daily Utility
 
-The [Store listing](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses/store-listing) uses this **offline checklist** copy. The [earlier listing](store-listing.md) describes the connected app. See the [build record and QA steps](daily-utility-entry.md) for the package digest, test results and previous native exit rejection.
+The [public Even Hub listing](https://hub.evenrealities.com/catalogue/com.companionintelligence.ciglasses) went live on 16 December 2026 with this **offline checklist** copy. The [earlier listing](store-listing.md) describes the separate connected preview. See the [release record](daily-utility-entry.md) for the package digest, test limits and Routines eligibility status.
 
 ## Store fields
 
@@ -53,13 +53,13 @@ You’re at the door, bag in hand. Did you pack your work badge? A glance at G2 
 
 This update adds a daily departure checklist that opens directly on the glasses. It starts with Keys, Wallet and Work badge. You can tailor the list on your phone for a commute, school run or gym visit. The phone saves progress locally so you can pick up where you left off that day. On the next local day the checks clear and your list is ready to use again. The routine works offline after installation, with no Companion account or backend required.
 
-## Preflight
+## Preflight for the 0.6.0 submission
 
 1. Match the selected build to the [0.6.0 package record](daily-utility-entry.md#build-and-test-record). Clear the previous account and backend requirements. Omit the private CES app’s voice, chat and sign-in features from this listing.
 2. Check developer information and privacy details. The public company policy is general. Keep the app-specific local storage and permission disclosure in the listing. The earlier [voice privacy disclosure](privacy.md) describes connected builds.
 3. Use a legible monochrome icon with foreground and background. Compare the 576 × 288 simulator screenshots against the installed build. For the wide slots, use `01-ready.png`, `02-keys.png` and `04-complete.png` to show the progression. `06-undo.png` shows a correction. Exclude personal labels and account details.
 4. Follow the [physical Beta checklist](daily-utility-entry.md#device-verification-and-submission), including the five-minute lock and native exit checks. The 0.5.2 rejection makes exit especially important. Verify that double-tap opens the system dialog and that exit closes the phone view. This build requests no microphone or network permissions.
-5. On the selected build, use **Add to submission → Routines**, paste the challenge text, review the campaign terms and choose **Save selection**. **Submit for review** initiates both review and registration. Verify both statuses. If registration fails after review submission, retry it against that review. When approved, **Publish to Even Hub** and confirm public availability before **Sunday, 20 December 2026 at 8 AM Pacific** (21 December at 00:00 GMT+8).
+5. The publisher selected **Add to submission → Routines**, saved the challenge text and submitted 0.6.0 for review. After approval, **Publish to Even Hub** made the build public. The [publisher dashboard](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses/store-listing) tracks campaign eligibility separately.
 
 ## References
 

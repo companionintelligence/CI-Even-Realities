@@ -1,19 +1,24 @@
 # CI Companion · Daily Utility · Routines
 
-**Submitted 16 December 2026 at 1:50 PM Pacific.** The [publisher listing](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses/store-listing)
-confirmed **In review** for CI Companion 0.6.0. The Daily Utility panel independently
-confirmed **Entry received**, **Routines**, **Entry version v0.6.0**.
-Approval and public release remain pending. No replacement was submitted.
+**[CI Companion 0.6.0 is live on Even Hub](https://hub.evenrealities.com/catalogue/com.companionintelligence.ciglasses).**
+The [publisher listing](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses/store-listing)
+showed **Public** and **Your project is Live**. The Routines panel confirmed
+**Entry received** for **v0.6.0**, with **Awaiting campaign eligibility review**.
+
+| 16 December 2026 · Pacific | Milestone |
+| --- | --- |
+| 1:50 PM | Submitted 0.6.0 for review and registered it for Routines. |
+| 6:30 PM | Even approved the build for publication. |
+| About 6:31 PM | Published 0.6.0. A signed-out catalogue check found CI Companion in Fresh and verified version 0.6.0 by Companion Intelligence. |
 
 All seven [listing](routines-listing.md) checks passed. The first attempt failed
 at the challenge status check. After verifying that no review was recorded,
 we reloaded the listing, chose 0.6.0 again, restored the Routines selection
-and submitted successfully. The Builds view still displayed 0.6.0 as Beta
-and 0.5.6 as Private. Use the store listing's review and participation panels
-to track this entry. Do not submit a duplicate.
+and submitted successfully. At submission, Builds displayed 0.6.0 as Beta
+and 0.5.6 as Private. No replacement was submitted.
 
-After review approval, choose **Publish to Even Hub** and verify public release
-**before 8 AM Pacific on Sunday, 20 December 2026** (21 December at 00:00 GMT+8).
+Registration, approval and publication preceded the **8 AM Pacific deadline
+on Sunday, 20 December 2026** (21 December at 00:00 GMT+8).
 The [Daily Utility rules](https://hub.evenrealities.com/challenge#full-rules) allow
 no grace period. The [campaign terms](https://support.evenrealities.com/hc/en-us/articles/18461680167695-Even-Hub-Developer-Campaign-Terms-and-Conditions)
 apply to entries by an authorized representative.
@@ -54,6 +59,7 @@ At 13:47 PST the phone reopened on the same 2 of 3 state, with Work badge
 selected. This verifies retention across backgrounding and another app.
 Mirroring was available during this interval, so this observation alone does
 not verify the lock screen, gestures or what appeared on the lenses.
+The public installation has not been retested on physical G2 hardware.
 
 ### Separate 0.6.1 candidate
 
@@ -84,7 +90,7 @@ wc -c < routines/ci-companion-routines.ehpk
 shasum -a 256 routines/ci-companion-routines.ehpk
 ```
 
-Compare both values with the record above. If the artifact differs, identify the change before attributing results to the Beta package.
+Compare both values with the record above. If the artifact differs, identify the change before attributing results to the 0.6.0 package.
 
 ### Browser and simulator
 
@@ -108,7 +114,7 @@ The [browser checks](../ci-glasses-app/scripts/check-routines-browser.mjs) serve
 1. Confirm an **Active** tester and 0.6.0 in [Beta Testing](https://hub.evenrealities.com/docs/test/beta-testing). Install through the Beta tester section and check the version in the phone footer. Record the phone model, OS, Even App version and G2 firmware.
 2. Keep Bluetooth connected. With internet unavailable, launch from the glasses menu. Complete the list, swipe and undo, edit an item on the phone and reopen the app. Check same-day progress and the next local day’s reset. Keep the phone locked for five minutes, including two minutes idle, and test both temple and ring input. Unlock, use another app, lock again and recheck the session.
 3. Double-tap, cancel the system dialog and continue. Double-tap again and confirm exit. Verify the phone view closes and Conversate launches without restarting G2. Record the observed results separately from [Even’s review checklist](https://hub.evenrealities.com/docs/ship/app-submission).
-4. In [Store listing](https://hub.evenrealities.com/hub/com.companionintelligence.ciglasses/store-listing), update the [listing fields and artwork](routines-listing.md). Under **Publish to hub**, select 0.6.0 and choose **Add to submission → Routines**. The single description allows 2,000 characters for the everyday task and substantive changes.
-5. Review the terms, choose **Save selection**, then **Submit for review**. Verify the review and challenge records independently. If registration alone fails, retry against the same review. After approval choose **Publish to Even Hub** and confirm public availability before the cutoff.
+
+The [listing fields and artwork](routines-listing.md) document the completed 0.6.0 submission.
 
 Judges give user value and usage evidence 30% each. Track fit and usability/reliability receive 20% each. Even measures activity during the entry window. Developer installs and repeat installs add no new users. Insufficient evidence can be marked N/A.

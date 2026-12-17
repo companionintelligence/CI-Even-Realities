@@ -1,19 +1,17 @@
 <h1 align="center">Companion Intelligence - Even Realities G2</h1>
 
-<p align="center"><strong>Pluggable local-agent platform for Even Realities G2 smart glasses</strong></p>
+<p align="center"><strong>CI Companion for G2 · Offline checklist and connected developer preview</strong></p>
 
-[![release](https://img.shields.io/badge/release-not%20published-757575?style=flat-square)](https://github.com/companionintelligence/CI-Even-Realities/releases)
+[![Even Hub 0.6.0](https://img.shields.io/badge/Even%20Hub-0.6.0-0a6358?style=flat-square)](https://hub.evenrealities.com/catalogue/com.companionintelligence.ciglasses)
 [![platform](https://img.shields.io/badge/platform-Even%20Realities%20glasses%20%C2%B7%20iOS%2FAndroid%20host-0a6358?style=flat-square)](https://github.com/companionintelligence/CI-Even-Realities)
 [![License](https://img.shields.io/badge/license-PolyForm%20NC%201.0-0a6358?style=flat-square)](LICENSE.md)
 [![Discord](https://img.shields.io/badge/chat-Discord-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.com/invite/yQp9hwpzAa)
 
 <p align="center"><a href="https://er.ci.computer">Website</a> · <a href="#quick-start">Get started</a> · <a href="https://docs.ci.computer/docs/reference/open-source-systems">Systems map</a> · <a href="docs/architecture.md">Documentation</a></p>
 
-<p align="center">
-  <a href="https://er.ci.computer"><img src="https://img.shields.io/badge/Open%20setup%20preview-Open%20setup%20preview-0a6358?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Open setup preview" height="30"></a>
-</p>
+[**Get CI Companion 0.6.0 on Even Hub**](https://hub.evenrealities.com/catalogue/com.companionintelligence.ciglasses). The public release is an offline departure checklist. Pair G2 with the Even Realities app, edit up to eight items on the phone and tap to check them on the glasses. No Companion account, Hub or microphone access is required. See the [release and testing record](docs/daily-utility-entry.md).
 
-For the full plan and design see [`planning.md`](planning.md) and [`architecture.md`](architecture.md). **New here?** The interactive [Setup & Connect app](https://er.ci.computer) ([source](er-connect/)) walks through setting up CI Companion, signing in with Companion Intelligence, and connecting a Companion Hub in three steps (developer preview: the app is not in the Even Hub store yet).
+**Connected developer preview.** The separate [Setup & Connect app](https://er.ci.computer) ([source](er-connect/)) demonstrates Companion sign-in and Hub pairing. The interface, voice pipeline and agent instructions below describe this connected build. See [`planning.md`](planning.md) and [`architecture.md`](architecture.md).
 
 [![Even Hub SDK](https://img.shields.io/badge/Even%20Hub%20SDK-0.0.16-blue)](https://www.npmjs.com/package/@evenrealities/even_hub_sdk)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue)](https://www.typescriptlang.org/)
@@ -35,7 +33,7 @@ The CI Companion phone WebView has **Home**, **Ask**, and **Settings**. Home dis
 
 It uses the [Companion Intelligence design system](https://github.com/companionintelligence/CI-Common/tree/main/styles) with a dark phone surface and a monochrome G2-style preview. The images above are phone WebView captures from the Even Hub simulator and show the production Vite build. They are not physical G2 photos or proof of a live backend. The action request is illustrative and cannot approve a real action.
 
-The simulator's direct glasses screenshot endpoint currently returns a solid green frame. We removed those unusable files from the store asset set; verify the HUD on a packaged beta and the actual glasses before public review.
+The connected preview needs a packaged beta and physical G2 testing before its own public review. See the [offline checklist screenshots](docs/routines-listing.md#store-fields) for the public version.
 
 ### Ask
 
@@ -150,6 +148,8 @@ See [`docs/architecture.md`](docs/architecture.md) for the full deep-dive. The h
 ---
 
 ## Quick start
+
+For the offline release, follow the [0.6.0 package instructions](docs/daily-utility-entry.md#reproduce-the-offline-package). The steps below build the connected preview.
 
 ### Prerequisites
 
