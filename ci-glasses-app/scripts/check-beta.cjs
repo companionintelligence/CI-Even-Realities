@@ -157,6 +157,8 @@ async function run(browser, dist) {
   });
   const errors = [];
   const hub = hubFixture();
+  let resumeTurn;
+  const delayed = new Promise(resolve => { resumeTurn = resolve; });
   // Nothing falls through to the network. Serve bundled files from memory,
   // intercept even preflight requests and block all socket connections.
   await context.route('**/*', async route => {
@@ -174,7 +176,11 @@ async function run(browser, dist) {
         'Access-Control-Allow-Headers': 'Authorization, Content-Type',
       };
       if (request.method() === 'OPTIONS') return await route.fulfill({ status: 204, headers });
-      return await route.fulfill({ json: hub.respond(request), headers });
+      const response = hub.respond(request);
+      if (request.url().endsWith('/chat') && request.postDataJSON().message === 'Delayed turn') {
+        await delayed;
+      }
+      return await route.fulfill({ json: response, headers });
     } catch (error) {
       errors.push(error.message);
       await route.abort();
@@ -186,7 +192,7 @@ async function run(browser, dist) {
   });
   await context.addInitScript(host);
   const page = await context.newPage();
-  page.setDefaultTimeout(6500);
+  page.setDefaultTimeout(20000);
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', msg => {
     if (msg.type() === 'error') errors.push(msg.text());
@@ -345,6 +351,24 @@ async function run(browser, dist) {
     await event({ sysEvent: { eventType: 0, eventSource: 3 } });
     await lens('Turn left in 80 m');
     assert.deepEqual(await storage(), offline);
+    // An earlier Hub request can finish while another chat is selected.
+    await click('chats', 'new', 'kind:Models');
+    await target('Qwen');
+    const started = page.waitForRequest(req => req.url().endsWith('/chat') && req.method()==='POST');
+    await send('Delayed turn');
+    await started;
+    await click('background', 'new', 'kind:Models');
+    await target('Gemma');
+    await page.locator('#message').fill('This belongs only to Gemma');
+    const late = page.waitForResponse(res => res.url().endsWith('/chat') && res.request().method()==='POST');
+    resumeTurn();
+    await late;
+    await lens('Gemma');
+    assert.equal(await page.locator('#message').inputValue(), 'This belongs only to Gemma');
+    assert.equal(await page.locator('.bubble').count(), 0);
+    await click('chats', 'new', 'kind:Models');
+    await target('Qwen');
+    assert.equal(await page.locator('#message').inputValue(), '');
     await click('today', 'privacy');
     const revoke = page.waitForRequest(request => request.method() === 'DELETE' && new URL(request.url()).pathname === '/beta/v1/pair');
     await click('disconnect');
