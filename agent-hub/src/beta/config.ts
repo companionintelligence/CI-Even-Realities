@@ -73,10 +73,20 @@ export function betaConfig(env: NodeJS.ProcessEnv) {
   const openclaw = has('openclaw') && cfg.openclawToken && cfg.openclawGatewayUrl ? {
     base: endpoint(cfg.openclawGatewayUrl, agentBase).replace(/\/v1(?:\/chat\/completions)?$/, ''),
     key: cfg.openclawToken,
+    label: env.G2_BETA_OPENCLAW_PROFILE === 'private' ? 'OpenClaw · private' : 'OpenClaw',
   } : undefined;
+  if (env.G2_BETA_OPENCLAW_PROFILE !== undefined &&
+      (!openclaw || env.G2_BETA_OPENCLAW_PROFILE !== 'private')) {
+    throw new Error('Use G2_BETA_OPENCLAW_PROFILE=private only with a scoped OpenClaw gateway');
+  }
   const opencode = has('opencode') && cfg.opencodePassword && cfg.opencodeServerUrl ? {
     serverUrl: endpoint(cfg.opencodeServerUrl, /^\/$/), password: cfg.opencodePassword,
+    agent: env.G2_BETA_OPENCODE_AGENT,
   } : undefined;
+  if (env.G2_BETA_OPENCODE_AGENT !== undefined &&
+      (!opencode || env.G2_BETA_OPENCODE_AGENT !== 'g2')) {
+    throw new Error('Only the isolated g2 OpenCode agent can be pinned');
+  }
   const speech = cfg.sttUrl ? {
     base: endpoint(cfg.sttUrl, /^\/(?:v1\/?)?$/).replace(/\/v1$/, ''),
     key: cfg.sttApiKey, model: env.G2_BETA_STT_MODEL || 'whisper-1',

@@ -53,10 +53,14 @@ async function setup(overrides: Record<string, string> = {}) {
     if (url === '/v1/models' && req.headers.authorization === 'Bearer hermes-key') {
       return respond({ data: [{ id: 'hermes-agent' }] });
     }
+    if (url === '/v1/models' && req.headers.authorization === 'Bearer scoped-claw') {
+      return respond({ data: [{ id: 'openclaw/default' }] });
+    }
     if (url === '/v1/models') return res.writeHead(404).end();
     if (url === '/api/agent') {
       return respond({ data: [{ id: 'ask', name: 'Ask', mode: 'primary', hidden: false },
-        { id: 'hidden', mode: 'primary', hidden: true }] });
+        { id: 'hidden', mode: 'primary', hidden: true },
+        ...(overrides.G2_BETA_OPENCODE_AGENT ? [{ id: 'g2', mode: 'primary', hidden: false }] : [])] });
     }
     if (url.endsWith('/chat/completions')) {
       if (state.attribution) {
@@ -193,6 +197,26 @@ describe('isolated G2 beta', () => {
       expect((await (await request('/chats')).json()).chats[0].targetLabel).toBe(label);
       expect((await (await request('/chats/' + result.conversationId)).json()).chat.targetLabel).toBe(label);
     }
+  });
+
+  it('limits a private OpenCode profile to g2 and labels isolated OpenClaw chats', async () => {
+    expect(() => betaConfig({ ...fixture, G2_BETA_OPENCLAW_PROFILE: 'private' })).toThrow();
+    expect(() => betaConfig({ ...fixture, OPENCODE_SERVER_PASSWORD: 'test', OPENCODE_SERVER_URL: 'http://code',
+      G2_BETA_OPENCODE_AGENT: 'build' })).toThrow();
+    const { pair, request, post, upstream } = await setup({
+      G2_BETA_OPENCLAW_PROFILE: 'private', OPENCLAW_TOKEN: 'scoped-claw', G2_BETA_OPENCODE_AGENT: 'g2',
+    });
+    await pair();
+    const targets = (await (await request('/status')).json()).targets;
+    expect(targets.map((t: any) => t.label)).toContain('OpenClaw · private');
+    expect(targets.filter((t: any) => t.id.startsWith('opencode/'))).toEqual([
+      { id: 'opencode/opencode/g2', label: 'OpenCode · private', kind: 'agent', privacy: 'unknown' },
+    ]);
+    const untrusted = { ...hello, targetId: 'opencode/opencode/ask', confirmed: true };
+    expect((await post('/chat', untrusted)).status).toBe(404);
+    expect(upstream.some(r => r.url.includes('session'))).toBe(false);
+    expect((await post('/chat', { ...hello, targetId: 'openclaw/openclaw/default', confirmed: true })).status).toBe(200);
+    expect((await (await request('/chats')).json()).chats[0].targetLabel).toBe('OpenClaw · private');
   });
 
   it('creates, lists, safely resumes, deletes, and separates paired sessions', async () => {

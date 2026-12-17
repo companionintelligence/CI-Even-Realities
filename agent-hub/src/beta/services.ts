@@ -46,8 +46,8 @@ async function list(peer: Gateway, signal: AbortSignal): Promise<string[]> {
 
 export function describe(target: Pick<Target, 'model' | 'kind'> & { label?: string }, cfg: BetaConfig) {
   const pool = target.kind === 'local-llm';
-  const name = target.kind === 'hermes' ? cfg.hermes?.label ?? 'Hermes' : target.kind === 'openclaw' ? 'OpenClaw'
-    : target.kind === 'opencode' ? 'OpenCode · ' + target.model.slice(9) : target.model;
+  const name = target.kind === 'hermes' ? cfg.hermes?.label ?? 'Hermes' : target.kind === 'openclaw' ? cfg.openclaw?.label ?? 'OpenClaw'
+    : target.kind === 'opencode' ? 'OpenCode · ' + (cfg.opencode?.agent ? 'private' : target.model.slice(9)) : target.model;
   return {
     id: target.kind + '/' + target.model, label: target.label ?? name,
     kind: pool ? 'model' : 'agent', privacy: pool ? 'pool' : 'unknown',
@@ -74,8 +74,14 @@ export class BetaServices {
     ]);
     const found: Target[] = models.map(model => ({ kind: 'local-llm', model, label: model }));
     if (hermes && agents.includes('hermes-agent')) found.push({ kind: 'hermes', model: 'hermes-agent', label: hermes.label });
-    if (gateways.includes('openclaw/default')) found.push({ kind: 'openclaw', model: 'openclaw/default', label: 'OpenClaw' });
-    return [...found, ...native];
+    if (openclaw && gateways.includes('openclaw/default')) {
+      found.push({ kind: 'openclaw', model: 'openclaw/default', label: openclaw.label });
+    }
+    for (const entry of native) {
+      if (opencode?.agent && entry.model !== 'opencode/' + opencode.agent) continue;
+      found.push(opencode?.agent ? { ...entry, label: 'OpenCode · private' } : entry);
+    }
+    return found;
   }
 
   async status(signal: AbortSignal) {
