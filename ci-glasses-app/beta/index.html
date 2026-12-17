@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; connect-src ipc://localhost __BRIDGE__; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>CI Companion Beta</title>
+  </head>
+  <body>
+    <main id="phone" tabindex="-1"></main>
+    <aside id="feedback" role="status" hidden></aside>
+    <nav id="tabs" aria-label="Companion"></nav>
+    <script type="module" src="../src/beta/main.ts"></script>
+  </body>
+</html>
