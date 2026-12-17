@@ -64,7 +64,12 @@ export function betaConfig(env: NodeJS.ProcessEnv) {
   const hermes = has('hermes') && cfg.hermesToken && cfg.hermesGatewayUrl ? {
     base: endpoint(cfg.hermesGatewayUrl, agentBase).replace(/\/v1(?:\/chat\/completions)?$/, ''),
     key: cfg.hermesToken,
+    label: env.G2_BETA_HERMES_PROFILE === 'private' ? 'Hermes · private' : 'Hermes',
   } : undefined;
+  if (env.G2_BETA_HERMES_PROFILE !== undefined &&
+      (!hermes || env.G2_BETA_HERMES_PROFILE !== 'private')) {
+    throw new Error('Use G2_BETA_HERMES_PROFILE=private only with a scoped Hermes gateway');
+  }
   const openclaw = has('openclaw') && cfg.openclawToken && cfg.openclawGatewayUrl ? {
     base: endpoint(cfg.openclawGatewayUrl, agentBase).replace(/\/v1(?:\/chat\/completions)?$/, ''),
     key: cfg.openclawToken,

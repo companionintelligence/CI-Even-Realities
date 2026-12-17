@@ -178,6 +178,23 @@ describe('isolated G2 beta', () => {
     expect(JSON.stringify(body)).not.toMatch(/127\.0|internal|test-pw|key|cloud|embed|hidden/);
   });
 
+  it('pins the optional private Hermes label across live discovery and resumed chats', async () => {
+    expect(() => betaConfig({ ...fixture, G2_BETA_HERMES_PROFILE: 'private' })).toThrow();
+    expect(() => betaConfig({ ...fixture, HERMES_TOKEN: 'test', HERMES_GATEWAY_URL: 'http://hermes',
+      G2_BETA_HERMES_PROFILE: 'arbitrary' })).toThrow();
+    for (const [profile, label] of [['private', 'Hermes · private'], [undefined, 'Hermes']] as const) {
+      const { pair, request, post } = await setup(profile ? { G2_BETA_HERMES_PROFILE: profile } : {});
+      await pair();
+      const agent = { ...hello, targetId: 'hermes/hermes-agent' };
+      const targets = (await (await request('/status')).json()).targets;
+      expect(targets).toContainEqual({ id: agent.targetId, kind: 'agent', label, privacy: 'unknown' });
+      expect((await post('/chat', agent)).status).toBe(403);
+      const result = await (await post('/chat', { ...agent, confirmed: true })).json();
+      expect((await (await request('/chats')).json()).chats[0].targetLabel).toBe(label);
+      expect((await (await request('/chats/' + result.conversationId)).json()).chat.targetLabel).toBe(label);
+    }
+  });
+
   it('creates, lists, safely resumes, deletes, and separates paired sessions', async () => {
     const { pair, request, post, upstream } = await setup();
     const first = await pair();

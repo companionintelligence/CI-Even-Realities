@@ -44,9 +44,9 @@ async function list(peer: Gateway, signal: AbortSignal): Promise<string[]> {
   } catch { return []; }
 }
 
-export function describe(target: Pick<Target, 'model' | 'kind'> & { label?: string }) {
+export function describe(target: Pick<Target, 'model' | 'kind'> & { label?: string }, cfg: BetaConfig) {
   const pool = target.kind === 'local-llm';
-  const name = target.kind === 'hermes' ? 'Hermes' : target.kind === 'openclaw' ? 'OpenClaw'
+  const name = target.kind === 'hermes' ? cfg.hermes?.label ?? 'Hermes' : target.kind === 'openclaw' ? 'OpenClaw'
     : target.kind === 'opencode' ? 'OpenCode · ' + target.model.slice(9) : target.model;
   return {
     id: target.kind + '/' + target.model, label: target.label ?? name,
@@ -73,13 +73,13 @@ export class BetaServices {
       }, signal) : [],
     ]);
     const found: Target[] = models.map(model => ({ kind: 'local-llm', model, label: model }));
-    if (agents.includes('hermes-agent')) found.push({ kind: 'hermes', model: 'hermes-agent', label: 'Hermes' });
+    if (hermes && agents.includes('hermes-agent')) found.push({ kind: 'hermes', model: 'hermes-agent', label: hermes.label });
     if (gateways.includes('openclaw/default')) found.push({ kind: 'openclaw', model: 'openclaw/default', label: 'OpenClaw' });
     return [...found, ...native];
   }
 
   async status(signal: AbortSignal) {
-    const targets = (await this.discover(signal)).map(describe);
+    const targets = (await this.discover(signal)).map(target => describe(target, this.cfg));
     return {
       targets,
       speech: !!this.cfg.speech,

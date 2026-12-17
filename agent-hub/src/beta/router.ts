@@ -52,9 +52,9 @@ function text(value: unknown, max = 4096) {
   return value.trim();
 }
 
-function summary(item: ReturnType<ConversationArchive['list']>['conversations'][number]) {
+function summary(item: ReturnType<ConversationArchive['list']>['conversations'][number], cfg: BetaConfig) {
   const { id, title, status, updatedAt } = item;
-  const target = describe(item);
+  const target = describe(item, cfg);
   return { id, title, status, updatedAt, targetId: target.id, targetLabel: target.label };
 }
 
@@ -95,11 +95,11 @@ export function makeBetaRouter(cfg: BetaConfig, hooks: {
       throw new BetaError(403, 'agent_confirmation_required');
     }
     signal.throwIfAborted();
-    const target = (await services.discover(signal, targetId)).find(t => describe(t).id === targetId);
+    const target = (await services.discover(signal, targetId)).find(t => describe(t, cfg).id === targetId);
     if (!target) throw new BetaError(404, 'target_unavailable');
     const previous = existing ? archive.detail(auth, existing)?.conversation : undefined;
     if (existing && !previous) throw new BetaError(404, 'chat_not_found');
-    if (previous && describe(previous).id !== targetId) throw new BetaError(409, 'target_changed');
+    if (previous && describe(previous, cfg).id !== targetId) throw new BetaError(409, 'target_changed');
     if (active.has(sessionId)) throw new BetaError(409, 'busy');
     if (active.size >= 4) throw new BetaError(429, 'busy');
     // Only replay completed pairs on a matching server-owned route. A failed
@@ -180,9 +180,9 @@ export function makeBetaRouter(cfg: BetaConfig, hooks: {
       }
       const entry = archive.detail(auth, id)?.conversation;
       if (!entry) throw new BetaError(404, 'chat_not_found');
-      return { chat: { ...summary(entry), messages: entry.messages } };
+      return { chat: { ...summary(entry, cfg), messages: entry.messages } };
     }
-    if (path === '/chats') return { chats: archive.list(auth).conversations.map(summary) };
+    if (path === '/chats') return { chats: archive.list(auth).conversations.map(entry => summary(entry, cfg)) };
     if (path === '/chat') return chat(req, signal);
     let result: object;
     if (path === '/status') result = await services.status(signal);
