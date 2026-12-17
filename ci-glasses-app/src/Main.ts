@@ -69,7 +69,7 @@ function answerContext(kind: BackendKind): string {
     memory: 'MEMORY',
     auto: 'AUTO ROUTE',
   };
-  return `ANSWER / TARGET ${target[kind]}`;
+  return `Target · ${target[kind]}`;
 }
 
 async function main(): Promise<void> {
@@ -186,9 +186,6 @@ async function main(): Promise<void> {
 
   // ── Root layout ───────────────────────────────────────────────────────────
   const root = document.getElementById('app')!;
-  // Hide the inline splash as soon as the first paint is ready.
-  // The CSS animation fades it out and pulls it out of the flow.
-  requestAnimationFrame(() => document.body.classList.add('ready'));
 
   // Status bar
   const statusBar = new StatusBar(root);
@@ -330,6 +327,9 @@ async function main(): Promise<void> {
   if (screen === 'settings') showSettings();
   else if (screen === 'ask' || screen === 'prompt' || screen === 'stream') showChat();
 
+  // Even can start the WebView offscreen, where animations are paused.
+  document.getElementById('splash')?.remove();
+
   // Update model display in status bar
   statusBar.setModel(settings.get().model);
 
@@ -373,12 +373,20 @@ async function main(): Promise<void> {
     glassesMic = new MicCapture(bridge, AudioInputSource.Glasses);
     phoneMic = new MicCapture(bridge, AudioInputSource.Phone);
 
-    renderer = new GlassesRenderer(bridge);
-    await renderer.init();
-
-    const readyStatus = 'CI Companion ready';
-    await renderer.showStatus(readyStatus, 'READY / ASK');
-    chatView.updateGlassesPreview(readyStatus, 'READY / ASK');
+    const display = new GlassesRenderer(bridge);
+    renderer = display;
+    const startupBinding = captureTurnBinding(settings, tokenProvider);
+    // Subscribe to gestures immediately, including when startup fails and a
+    // later text write recovers the display. The renderer queues the artwork.
+    void display.init({ ready: true }).catch(() => false).then(ready => {
+      if (!isTurnBindingCurrent(startupBinding, settings, tokenProvider)) return;
+      if (!ready) {
+        statusBar.setHudDegraded(true);
+        chatView.updateGlassesPreview('Display unavailable', '');
+      } else if (display.readyPageActive) {
+        chatView.updateGlassesPreview('Hold to ask', '', display.readyImageShown);
+      }
+    });
 
     // `?screen=prompt` — render a synthetic permission_prompt card so the
     // simulator can capture portal screenshots. Disabled in production by
@@ -396,8 +404,12 @@ async function main(): Promise<void> {
         tool: 'Bash',
         summary: 'Run `npm test` in /repo/companion?',
       };
-      await renderer.displayPromptCard(demoCard);
-      chatView.updateGlassesPreview(formatPromptCard(demoCard), 'ACTION / REVIEW');
+      await safeHud(async () => {
+        await display.displayPromptCard(demoCard);
+        if (!isTurnBindingCurrent(startupBinding, settings, tokenProvider)) return;
+        statusBar.setHudDegraded(false);
+        chatView.updateGlassesPreview(formatPromptCard(demoCard), 'ACTION / REVIEW');
+      });
     }
     // `?screen=stream&q=<text>` — fire a real query through the configured
     // backend on boot so the simulator can capture a mid-stream HUD frame.
@@ -424,6 +436,7 @@ async function main(): Promise<void> {
             if (!renderer) return;
             await renderer.displayText(status.message, status.context);
             if (!isTurnBindingCurrent(menuBinding, settings, tokenProvider)) return;
+            statusBar.setHudDegraded(false);
             chatView.updateGlassesPreview(status.message, status.context);
           });
         }
@@ -507,6 +520,7 @@ async function main(): Promise<void> {
     if (!renderer) return;
     await renderer.showStatus(message, context);
     if (binding && !isTurnBindingCurrent(binding, settings, tokenProvider)) return;
+    statusBar.setHudDegraded(false);
     chatView.updateGlassesPreview(message, context);
   }
 
@@ -537,8 +551,8 @@ async function main(): Promise<void> {
       statusBar.setStatus('recording');
       chatView.setMicState('recording');
       await safeHud(() => showHudStatus(
-        source === 'phone' ? '🎙 Listening on phone...' : '🎙 Listening on G2...',
-        source === 'phone' ? 'LISTENING / PHONE' : 'LISTENING / G2',
+        source === 'phone' ? 'Listening on phone…' : 'Listening on G2…',
+        '',
         capture.binding
       ));
     } catch (e) {
@@ -558,7 +572,7 @@ async function main(): Promise<void> {
     statusBar.setStatus('processing');
     chatView.setMicState('idle');
     chatView.setProcessingState(true);
-    await safeHud(() => showHudStatus('⏳ Transcribing...', 'TRANSCRIBING', capture.binding));
+    await safeHud(() => showHudStatus('Transcribing…', '', capture.binding));
 
     let userText = '';
     try {
@@ -575,7 +589,7 @@ async function main(): Promise<void> {
     } catch (e) {
       if (!isTurnBindingCurrent(capture.binding, settings, tokenProvider)) return;
       console.error('STT failed:', e);
-      await safeHud(() => showHudStatus('❌ Transcription failed', 'STT / ERROR', capture.binding));
+      await safeHud(() => showHudStatus('Transcription failed', '', capture.binding));
       statusBar.setStatus('connected');
       chatView.setProcessingState(false);
       return;
@@ -584,7 +598,7 @@ async function main(): Promise<void> {
     }
 
     if (!userText.trim()) {
-      await safeHud(() => showHudStatus('(no speech detected)', 'STT / NO SPEECH', capture.binding));
+      await safeHud(() => showHudStatus('No speech detected', '', capture.binding));
       if (!isTurnBindingCurrent(capture.binding, settings, tokenProvider)) return;
       statusBar.setStatus('connected');
       chatView.setProcessingState(false);
@@ -628,7 +642,7 @@ async function main(): Promise<void> {
     statusBar.setStatus('thinking');
     activePrompt = null;
     try {
-      await showHudStatus('🤔 Thinking...', 'THINKING', binding);
+      await showHudStatus('Thinking…', '', binding);
     } catch (e) {
       console.error('Failed to update glasses thinking status:', e);
     }
@@ -711,7 +725,7 @@ async function main(): Promise<void> {
           await flushGlasses();
         } else if (evt.type === 'agent_status') {
           const label = evt.label ?? evt.kind;
-          await safeHud(() => showHudStatus(`⏳ ${label}`, `AGENT / ${evt.kind.toUpperCase()}`, binding));
+          await safeHud(() => showHudStatus(label, evt.kind.toUpperCase(), binding));
           assertTurnBindingCurrent(binding, settings, tokenProvider);
           statusBar.setStatus(
             evt.kind === 'thinking' || evt.kind === 'awaiting_input'
@@ -750,6 +764,7 @@ async function main(): Promise<void> {
             if (!renderer) return;
             await renderer.displayPromptCard(promptCard);
             if (!isTurnBindingCurrent(binding, settings, tokenProvider)) return;
+            statusBar.setHudDegraded(false);
             chatView.updateGlassesPreview(formatPromptCard(promptCard), 'ACTION / REVIEW');
           });
           assertTurnBindingCurrent(binding, settings, tokenProvider);
@@ -778,7 +793,7 @@ async function main(): Promise<void> {
       const errMsg = e instanceof Error ? e.message : String(e);
       console.error('AI request failed:', e);
       chatView.updateLastAssistantMessage(`❌ Error: ${errMsg}`);
-      await safeHud(() => showHudStatus(`❌ ${errMsg.slice(0, 60)}`, 'REQUEST / ERROR', binding));
+      await safeHud(() => showHudStatus(errMsg.slice(0, 60), 'ERROR', binding));
     } finally {
       if (activeTurnMarker === turnMarker) activeTurnMarker = null;
       if (activeAiBinding === binding) {
@@ -844,8 +859,8 @@ async function main(): Promise<void> {
   chatView.onMicStopped(() => { void handleMicStop(); });
   chatView.onQuickActionPicked((prompt) => { void sendToAI(prompt); });
 
-  // The status bar and empty-state already explain the paired path. Only
-  // browser mode needs an additional warning; avoid repeating it on first run.
+  // Ask shows the next gesture in its preview. Only browser mode needs a
+  // system message explaining how to use the G2 microphone and display.
   if (!bridge) {
     chatView.addMessage({
       role: 'system',

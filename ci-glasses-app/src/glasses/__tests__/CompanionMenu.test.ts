@@ -38,10 +38,10 @@ describe('Companion G2 contextual menu', () => {
       memory: 'route-advertised' as const,
     };
     expect(companionMenuStatus('remember', routes, 'auto')).toMatchObject({
-      context: 'REMEMBER / SETUP',
+      context: 'Remember',
     });
     expect(companionMenuStatus('remember', routes, 'memory')).toMatchObject({
-      context: 'REMEMBER / ROUTE',
+      context: 'Remember · Memory',
       message: expect.stringContaining('Recall is not yet verified'),
     });
   });
@@ -51,6 +51,6 @@ describe('Companion G2 contextual menu', () => {
     const agents = companionMenuStatus('agents', UNVERIFIED_HOME_CAPABILITIES, 'auto');
     expect(go.message).toContain('Compass');
     expect(go.message).toContain('phone');
-    expect(agents.message).toContain('separate native Even Terminal');
+    expect(agents.message).toContain('Open Even Terminal');
   });
 });

@@ -5,7 +5,7 @@
  * it to the glasses via the Even Hub SDK.
  *
  * G2 display constraints:
- *  - Usable answer width: 506 px inside a native framed container
+ *  - Usable answer width: 528 px with a conservative wrap budget
  *  - Font size: ~21 px (monospace-equivalent)
  *  - Lines per screen: 5
  *  - Display canvas: 576×288 MicroLED (green on black)
@@ -14,17 +14,19 @@
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
 import {
   CreateStartUpPageContainer,
+  ImageContainerProperty,
+  ImageRawDataUpdate,
+  ImageRawDataUpdateResult,
   RebuildPageContainer,
   TextContainerProperty,
   TextContainerUpgrade,
   StartUpPageCreateResult,
 } from '@evenrealities/even_hub_sdk';
 import { createCompanionMenu } from './CompanionMenu.ts';
+import orbit from './orbit.png?inline';
 
 const CARD_WIDTH_PX = 528;
-const CARD_INSET_PX = 11; // 10 px padding + 1 px border on each side
-const DISPLAY_WIDTH_PX = CARD_WIDTH_PX - CARD_INSET_PX * 2;
-const DISPLAY_HEIGHT_PX = 288;
+const DISPLAY_WIDTH_PX = 506; // Leave a little room for wider native glyphs.
 const FONT_SIZE_PX = 21;
 const LINES_PER_SCREEN = 5;
 // Approximate characters per line. 0.55 is an empirically-determined ratio of
@@ -47,33 +49,35 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Native text slots, following the stock-firmware Glyph study: the brand stays
-// fixed, the context changes only when the app changes state, and the answer
-// changes as streamed text arrives. Only the answer captures gestures.
-const HEADER_CONTAINER_ID = 2;
 const CONTEXT_CONTAINER_ID = 3;
 const TEXT_CONTAINER_ID = 1;
-const HEADER_TEXT = 'C O M P A N I O N';
-const INITIAL_CONTEXT = 'READY / ASK';
+const ORBIT = { containerID: 2, containerName: 'orbit' };
+const IMAGE_TIMEOUT_MS = 1500;
+
+// One Glyph tile, drawn once at launch. The action remains native text so
+// it works even while the PNG is in transit or if the image write fails.
+function readyPage(withImage: boolean, preview: boolean) {
+  return new CreateStartUpPageContainer({
+    containerTotalNum: withImage ? 2 : 1,
+    imageObject: withImage ? [new ImageContainerProperty({
+      ...ORBIT, xPosition: 160, yPosition: 73, width: 256, height: 96,
+    })] : [],
+    textObject: [new TextContainerProperty({
+      containerID: TEXT_CONTAINER_ID, containerName: 'main',
+      xPosition: preview ? 236 : 240, yPosition: withImage ? 177 : 130, width: 180, height: 32,
+      content: preview ? 'Send a note' : 'Hold to ask', isEventCapture: 1,
+    })],
+    menuObject: createCompanionMenu(),
+  });
+}
 
 function pageText(content: string, context: string): TextContainerProperty[] {
   return [
     new TextContainerProperty({
-      containerID: HEADER_CONTAINER_ID,
-      containerName: 'brand',
-      xPosition: 24,
-      yPosition: 14,
-      width: CARD_WIDTH_PX,
-      height: 30,
-      isEventCapture: 0,
-      textColor: 3,
-      content: HEADER_TEXT,
-    }),
-    new TextContainerProperty({
       containerID: CONTEXT_CONTAINER_ID,
       containerName: 'context',
       xPosition: 24,
-      yPosition: 49,
+      yPosition: 32,
       width: CARD_WIDTH_PX,
       height: 30,
       isEventCapture: 0,
@@ -84,13 +88,9 @@ function pageText(content: string, context: string): TextContainerProperty[] {
       containerID: TEXT_CONTAINER_ID,
       containerName: 'main',
       xPosition: 24,
-      yPosition: 85,
+      yPosition: 72,
       width: CARD_WIDTH_PX,
-      height: DISPLAY_HEIGHT_PX - 104,
-      borderWidth: 1,
-      borderColor: 5,
-      borderRadius: 8,
-      paddingLength: 10,
+      height: 198,
       isEventCapture: 1,
       content,
     }),
@@ -101,22 +101,73 @@ export class GlassesRenderer {
   private pages: string[][] = [];
   private currentPage = 0;
   private initialized = false;
-  private viewContext = INITIAL_CONTEXT;
-  private appliedContext = INITIAL_CONTEXT;
+  private viewContext = '';
+  private appliedContext: string | null = null;
+  private onReadyPage = false;
+  private readySuperseded = false;
+  private imageAccepted = false;
   private sendQueue: Promise<void> = Promise.resolve();
   private sessionGeneration = 0;
 
   constructor(private bridge: EvenAppBridge) {}
 
+  /** Ignore a late startup acknowledgment once another card has been requested. */
+  get readyPageActive(): boolean {
+    return this.onReadyPage && !this.readySuperseded;
+  }
+
+  /** The bridge accepted the artwork. This cannot verify the physical display. */
+  get readyImageShown(): boolean {
+    return this.readyPageActive && this.imageAccepted;
+  }
+
+  private async openReadyPage(withImage: boolean, preview: boolean): Promise<boolean> {
+    const page = readyPage(withImage, preview);
+    try {
+      if (await this.bridge.createStartUpPageContainer(page) === StartUpPageCreateResult.success) {
+        return true;
+      }
+    } catch { /* A reload can leave the previous page alive in Even OS. */ }
+    try {
+      return await this.bridge.rebuildPageContainer(new RebuildPageContainer(page));
+    } catch {
+      return false;
+    }
+  }
+
+  private async startReadyPage(preview: boolean): Promise<boolean> {
+    if (this.initialized) return true;
+    const created = typeof this.bridge.updateImageRawData === 'function' &&
+      await this.openReadyPage(true, preview);
+    this.initialized = created || await this.openReadyPage(false, preview);
+    this.onReadyPage = this.initialized;
+    if (!created || this.readySuperseded) return this.initialized;
+
+    // Keep the image on the BLE queue, but never let a missing image ack
+    // block text forever. Subsequent layouts remove the orbit container.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const bytes = Uint8Array.from(atob(orbit.split(',')[1]), c => c.charCodeAt(0));
+      const result = await Promise.race([
+        this.bridge.updateImageRawData(new ImageRawDataUpdate({ ...ORBIT, imageData: bytes })),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), IMAGE_TIMEOUT_MS); }),
+      ]);
+      this.imageAccepted = result === ImageRawDataUpdateResult.success;
+    } catch { /* The instruction and input target are already visible. */ }
+    finally { clearTimeout(timer); }
+    return this.initialized;
+  }
+
   /**
    * Initialize the glasses display container (must be called once after bridge ready).
    */
-  async init(): Promise<boolean> {
+  async init({ ready = false, preview = false } = {}): Promise<boolean> {
     if (this.initialized) return true;
+    if (ready) return this.enqueue(() => this.startReadyPage(preview));
     const startupContext = this.viewContext;
 
     const container = new CreateStartUpPageContainer({
-      containerTotalNum: 3,
+      containerTotalNum: 2,
       textObject: pageText('', startupContext),
       menuObject: createCompanionMenu(),
     });
@@ -132,6 +183,8 @@ export class GlassesRenderer {
    * Show a short status message on the glasses display.
    */
   async showStatus(message: string, context = 'STATUS'): Promise<void> {
+    this.pages = [];
+    this.currentPage = 0;
     this.viewContext = context;
     await this.sendText(message);
   }
@@ -141,9 +194,11 @@ export class GlassesRenderer {
     // Invalidate writes already waiting on BLE, retry backoff, or the queue
     // before queuing the public reset card.
     this.sessionGeneration++;
+    // An in-flight write may have reached the display after our last ack.
+    this.appliedContext = null;
     this.pages = [];
     this.currentPage = 0;
-    this.viewContext = 'SESSION / RESET';
+    this.viewContext = '';
     await this.sendText('Session changed');
   }
 
@@ -219,9 +274,15 @@ export class GlassesRenderer {
     this.viewContext = context;
     const plain = stripMarkdown(text);
     const lines = wordWrap(plain, CHARS_PER_LINE);
-    this.pages = paginate(lines, LINES_PER_SCREEN);
+    const pages = paginate(lines, LINES_PER_SCREEN);
+    // Swipes must not queue private pages until the first write succeeds.
+    // A reset or newer card replaces this empty array while we await the SDK.
+    const generation = this.sessionGeneration;
+    const pending: string[][] = [];
+    this.pages = pending;
     this.currentPage = 0;
-    await this.showCurrentPage();
+    await this.showCurrentPage(pages);
+    if (generation === this.sessionGeneration && this.pages === pending) this.pages = pages;
   }
 
   /** Advance to the next page (ring tap right). */
@@ -248,19 +309,14 @@ export class GlassesRenderer {
     return this.currentPage;
   }
 
-  private async showCurrentPage(): Promise<void> {
-    const page = this.pages[this.currentPage];
+  private async showCurrentPage(pages = this.pages): Promise<void> {
+    const page = pages[this.currentPage];
     if (!page) return;
 
-    const pageIndicator =
-      this.pages.length > 1
-        ? `[${this.currentPage + 1}/${this.pages.length}]`
-        : '';
-    const lines = pageIndicator
-      ? [...page.slice(0, LINES_PER_SCREEN - 1), pageIndicator]
-      : page;
-
-    await this.sendText(lines.join('\n'));
+    const context = pages.length > 1
+      ? `${this.viewContext}    ${this.currentPage + 1}/${pages.length}`
+      : this.viewContext;
+    await this.sendText(page.join('\n'), context);
   }
 
   /**
@@ -269,12 +325,15 @@ export class GlassesRenderer {
    * times with a short backoff before giving up — a single dropped BLE
    * packet shouldn't blank the HUD for the rest of the turn.
    */
-  private async sendText(text: string): Promise<void> {
-    const context = this.viewContext;
+  private async sendText(text: string, context = this.viewContext): Promise<void> {
     const generation = this.sessionGeneration;
-    const pending = this.sendQueue.catch(() => undefined)
-      .then(() => this.sendTextNow(text, context, generation));
-    this.sendQueue = pending.catch(() => undefined);
+    this.readySuperseded = true;
+    return this.enqueue(() => this.sendTextNow(text, context, generation));
+  }
+
+  private enqueue<T>(write: () => Promise<T>): Promise<T> {
+    const pending = this.sendQueue.then(write);
+    this.sendQueue = pending.then(() => undefined, () => undefined);
     return pending;
   }
 
@@ -282,7 +341,8 @@ export class GlassesRenderer {
   private async sendTextNow(text: string, context: string, generation: number): Promise<void> {
     if (generation !== this.sessionGeneration) return;
     if (!this.initialized) {
-      await this.init();
+      // A failed startup can recover via a complete text page rebuild.
+      await this.init().catch(() => false);
       if (generation !== this.sessionGeneration) return;
     }
 
@@ -311,6 +371,7 @@ export class GlassesRenderer {
   /** One attempt: lightweight update, falling back to a full rebuild. */
   private async trySend(text: string, context: string, generation: number): Promise<boolean> {
     if (generation !== this.sessionGeneration) return false;
+    if (!this.initialized || this.onReadyPage) return this.rebuild(text, context, generation);
     if (this.appliedContext !== context) {
       if (generation !== this.sessionGeneration) return false;
       const contextOk = await this.bridge.textContainerUpgrade(
@@ -342,7 +403,7 @@ export class GlassesRenderer {
   private async rebuild(text: string, context: string, generation: number): Promise<boolean> {
     if (generation !== this.sessionGeneration) return false;
     const container = new RebuildPageContainer({
-      containerTotalNum: 3,
+      containerTotalNum: 2,
       textObject: pageText(text, context),
       // Omitting menuObject from a rebuild clears every custom action item.
       menuObject: createCompanionMenu(),
@@ -351,6 +412,7 @@ export class GlassesRenderer {
     const ok = await this.bridge.rebuildPageContainer(container);
     if (generation !== this.sessionGeneration) return false;
     if (ok) {
+      this.onReadyPage = false;
       this.initialized = true;
       this.appliedContext = context;
     }

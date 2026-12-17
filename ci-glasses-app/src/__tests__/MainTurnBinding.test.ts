@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   bridgeEvent: null as ((event: unknown) => Promise<void>) | null,
   startCount: 0,
   stopCount: 0,
+  init: vi.fn(async () => true),
   transcribe: vi.fn(async () => 'private captured speech'),
   send: vi.fn(),
   approve: vi.fn(async (..._args: unknown[]) => true),
@@ -99,7 +100,9 @@ vi.mock('../stt/WhisperSTT.ts', () => ({
 
 vi.mock('../glasses/GlassesRenderer.ts', () => ({
   GlassesRenderer: class {
-    async init() { return true; }
+    readyPageActive = true;
+    readyImageShown = false;
+    async init() { return state.init(); }
     async showStatus(message: string) { return state.hud(message); }
     async displayText(message: string, context: string) { return state.menuDisplay(message, context); }
     async displayPromptCard() { return state.promptCard(); }
@@ -172,6 +175,7 @@ describe('Main turn binding', () => {
     state.bridgeEvent = null;
     state.startCount = 0;
     state.stopCount = 0;
+    state.init.mockReset().mockResolvedValue(true);
     state.eventMode = 'text';
     state.transcribe.mockClear();
     state.send.mockClear();
@@ -183,6 +187,28 @@ describe('Main turn binding', () => {
     state.hud.mockReset().mockResolvedValue(undefined);
     state.shutdown.mockClear();
     state.testConnection.mockClear();
+  });
+
+  it('keeps gesture handling live after a failed display startup and recovers on a menu write', async () => {
+    state.init.mockResolvedValue(false);
+    await boot();
+    const warning = requiredElement('.status-bar__hud-warning');
+    await vi.waitFor(() => expect(warning.style.display).toBe(''));
+    expect(document.querySelector('.glasses-preview__content')?.textContent).toBe('Display unavailable');
+    await bridgeEvent()({ menuItemClickEvent: { itemID: 101 } });
+    expect(state.menuDisplay).toHaveBeenCalledOnce();
+    expect(warning.style.display).toBe('none');
+  });
+
+  it('does not restore the ready hint when launch completes after a recipient change', async () => {
+    let finish!: (ready: boolean) => void;
+    const startup = new Promise<boolean>(resolve => { finish = resolve; });
+    state.init.mockReturnValue(startup);
+    await boot();
+    currentSettings().set({ baseUrl: 'https://new.example.test' });
+    finish(true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(document.querySelector('.glasses-preview__content')?.textContent).toBe('Session changed');
   });
 
   it('stops and discards audio captured for a previous backend before STT', async () => {
@@ -203,10 +229,10 @@ describe('Main turn binding', () => {
     let releaseThinking!: () => void;
     const thinking = new Promise<void>((resolve) => { releaseThinking = resolve; });
     state.hud.mockImplementation(async (message: string) => {
-      if (message === '🤔 Thinking...') await thinking;
+      if (message === 'Thinking…') await thinking;
     });
     requiredElement('.chip').click();
-    await vi.waitFor(() => expect(state.hud).toHaveBeenCalledWith('🤔 Thinking...'));
+    await vi.waitFor(() => expect(state.hud).toHaveBeenCalledWith('Thinking…'));
     currentSettings().set({ baseUrl: 'https://new.example.test' });
     releaseThinking();
     await vi.waitFor(() => expect(document.querySelector('.status-bar__text')?.textContent).toBe('Even app ready'));
@@ -245,11 +271,11 @@ describe('Main turn binding', () => {
     let releaseStatus!: () => void;
     const pendingStatus = new Promise<void>((resolve) => { releaseStatus = resolve; });
     state.hud.mockImplementation(async (message: string) => {
-      if (message === '⏳ private old task') await pendingStatus;
+      if (message === 'private old task') await pendingStatus;
     });
     state.eventMode = 'status';
     requiredElement('.chip').click();
-    await vi.waitFor(() => expect(state.hud).toHaveBeenCalledWith('⏳ private old task'));
+    await vi.waitFor(() => expect(state.hud).toHaveBeenCalledWith('private old task'));
     currentSettings().set({ baseUrl: 'https://new.example.test' });
     releaseStatus();
     await vi.waitFor(() => expect(document.querySelector('.status-bar__text')?.textContent).toBe('Even app ready'));
@@ -270,11 +296,11 @@ describe('Main turn binding', () => {
     let releaseMenu!: () => void;
     const pendingMenu = new Promise<void>((resolve) => { releaseMenu = resolve; });
     state.menuDisplay.mockImplementation(async (message: string) => {
-      if (message.includes('Memory route is advertised')) await pendingMenu;
+      if (message.includes('Hold to ask about your notes')) await pendingMenu;
     });
     const oldSelection = bridgeEvent()({ menuItemClickEvent: { itemID: 103 } });
     await vi.waitFor(() => expect(state.menuDisplay).toHaveBeenCalledWith(
-      expect.stringContaining('Memory route is advertised'), 'REMEMBER / ROUTE'
+      expect.stringContaining('Hold to ask about your notes'), 'Remember · Memory'
     ));
 
     currentSettings().set({ baseUrl: 'https://new.example.test' });
@@ -282,11 +308,11 @@ describe('Main turn binding', () => {
     releaseMenu();
     await oldSelection;
     expect(document.querySelector('.glasses-preview__content')?.textContent)
-      .not.toContain('Memory route is advertised');
+      .not.toContain('Hold to ask about your notes');
 
     await bridgeEvent()({ menuItemClickEvent: { itemID: 103 } });
     expect(state.menuDisplay).toHaveBeenLastCalledWith(
-      expect.stringContaining('Choose Memory in phone Settings'), 'REMEMBER / SETUP'
+      expect.stringContaining('Choose Memory in phone Settings'), 'Remember'
     );
   });
 
@@ -327,7 +353,7 @@ describe('Main turn binding', () => {
       .toContain('Settings changed. Test the connection again.'));
     await bridgeEvent()({ menuItemClickEvent: { itemID: 103 } });
     expect(state.menuDisplay).toHaveBeenLastCalledWith(
-      expect.stringContaining('Choose Memory in phone Settings'), 'REMEMBER / SETUP'
+      expect.stringContaining('Choose Memory in phone Settings'), 'Remember'
     );
   });
 

@@ -85,6 +85,41 @@ describe('ChatView typed fallback', () => {
 });
 
 describe('ChatView glasses preview', () => {
+  it('moves one preview between the shortcuts and the conversation', () => {
+    const container = document.createElement('div');
+    const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
+    chat.updateGlassesPreview('Hold to ask', '');
+    const preview = container.querySelector('.empty-state .glasses-preview');
+    expect(preview).not.toBeNull();
+    expect(container.textContent).not.toContain('Ready when you are');
+    chat.addMessage({ role: 'system', content: 'Checking setup', timestamp: new Date() });
+    expect(container.querySelector('.empty-state .glasses-preview')).toBe(preview);
+    chat.addMessage({ role: 'user', content: 'Make a list', timestamp: new Date() });
+    expect(container.querySelector('.chat-view > .glasses-preview-wrapper .glasses-preview')).toBe(preview);
+    expect(container.querySelector<HTMLElement>('.empty-state')?.hidden).toBe(true);
+    chat.clearConversation();
+    expect(container.querySelector('.empty-state .glasses-preview')).toBe(preview);
+    expect(container.querySelector<HTMLElement>('.empty-state')?.hidden).toBe(false);
+    expect(container.querySelectorAll('.glasses-preview')).toHaveLength(1);
+  });
+
+  it('does not send a draft when tapping the inline microphone', () => {
+    const container = document.createElement('div');
+    const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
+    const send = vi.fn();
+    chat.onQuickActionPicked(send);
+    const draft = container.querySelector<HTMLTextAreaElement>('.chat-view__input');
+    const mic = container.querySelector<HTMLButtonElement>('.chat-view__compose .mic-btn');
+    if (!draft || !mic) throw new Error('inline mic or composer missing');
+    draft.value = 'draft';
+    draft.dispatchEvent(new Event('input'));
+    mic.click();
+    expect(mic.getAttribute('aria-label')).toBe('Stop recording');
+    mic.click();
+    expect(send).not.toHaveBeenCalled();
+    expect(draft.value).toBe('draft');
+  });
+
   it('removes prior-account chat and prompt text when the recipient changes', () => {
     const container = document.createElement('div');
     const chat = new ChatView(container, { setStatus: vi.fn() } as unknown as StatusBar);
@@ -95,26 +130,43 @@ describe('ChatView glasses preview', () => {
     expect(container.textContent).not.toContain('private old account text');
     expect(container.textContent).not.toContain('ACTION REQUEST: old account');
     expect(container.textContent).not.toContain('old account preview');
-    expect(container.querySelector('.glasses-preview__context')?.textContent).toBe('SESSION / RESET');
+    expect(container.querySelector('.glasses-preview')?.textContent).toBe('Session changed');
+    expect(container.querySelector<HTMLElement>('.glasses-preview__orbit')?.hidden).toBe(true);
   });
-  it('keeps the brand and answer in separate native-style slots', () => {
+
+  it('shows the orbit and a single instruction only while ready', () => {
     const container = document.createElement('div');
     const statusBar = { setStatus: vi.fn() } as unknown as StatusBar;
     const chat = new ChatView(container, statusBar);
+    const frame = container.querySelector('.glasses-preview');
+    const orbit = container.querySelector<HTMLElement>('.glasses-preview__orbit');
+    const context = container.querySelector<HTMLElement>('.glasses-preview__context');
+    expect(orbit?.hidden).toBe(true);
 
-    chat.updateGlassesPreview('CI Companion ready', 'READY / ASK');
+    chat.updateGlassesPreview('Hold to ask', '', false);
+    expect(frame?.textContent).toBe('Hold to ask');
+    expect(orbit?.hidden).toBe(true);
 
-    expect(container.querySelector('.glasses-preview__brand')?.textContent)
-      .toBe('C O M P A N I O N');
-    expect(container.querySelector('.glasses-preview__content')?.textContent)
-      .toBe('CI Companion ready');
-    expect(container.querySelector('.glasses-preview__context')?.textContent)
-      .toBe('READY / ASK');
+    chat.updateGlassesPreview('Hold to ask', '');
+    expect(frame?.textContent).toBe('Hold to ask');
+    expect(orbit?.hidden).toBe(false);
+    expect(context?.hidden).toBe(true);
 
     chat.updateGlassesPreview('Memory found one note.', 'ANSWER / TARGET MEMORY');
+    expect(orbit?.hidden).toBe(true);
+    expect(context?.hidden).toBe(false);
     expect(container.querySelector('.glasses-preview__content')?.textContent)
       .toBe('Memory found one note.');
-    expect(container.querySelector('.glasses-preview__context')?.textContent)
-      .toBe('ANSWER / TARGET MEMORY');
+    expect(context?.textContent).toBe('ANSWER / TARGET MEMORY');
+
+    chat.updateGlassesPreview('Listening…', '');
+    expect(frame?.textContent).toBe('Listening…');
+    expect(orbit?.hidden).toBe(true);
+    expect(context?.hidden).toBe(true);
+
+    chat.updateGlassesPreview('Hold to ask', '');
+    chat.clearConversation();
+    expect(orbit?.hidden).toBe(true);
+    expect(frame?.textContent).toBe('Session changed');
   });
 });

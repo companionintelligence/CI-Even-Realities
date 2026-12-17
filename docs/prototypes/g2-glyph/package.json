@@ -12,6 +12,7 @@
     "@gabrielevierti/glyph": "https://codeload.github.com/gabrielevierti/glyph/tar.gz/6cf6031462de8a4caa3d30cc1f4dca6c1543104a"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "1.2.1",
     "typescript": "^5.8.3",
     "vite": "^7.1.0"
   }

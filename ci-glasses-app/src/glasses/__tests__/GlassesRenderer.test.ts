@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
 import {
   StartUpPageCreateResult,
+  ImageRawDataUpdateResult,
+  type ImageRawDataUpdate,
   CreateStartUpPageContainer,
   RebuildPageContainer,
   TextContainerUpgrade,
@@ -35,7 +37,7 @@ describe('input capture', () => {
     releaseStartup(StartUpPageCreateResult.success);
     await Promise.all([old, reset]);
     expect(textContainerUpgrade.mock.calls.map(([upgrade]) => [upgrade.containerName, upgrade.content]))
-      .toEqual([['context', 'SESSION / RESET'], ['main', 'Session changed']]);
+      .toEqual([['context', ''], ['main', 'Session changed']]);
   });
 
   it('does not dispatch an old owner body after reset during an unresolved context update', async () => {
@@ -55,6 +57,7 @@ describe('input capture', () => {
     expect(renderer.pageCount).toBe(0);
     releaseContext(true);
     await Promise.all([first, queued, reset]);
+    expect(renderer.pageCount).toBe(0);
     const bodies = textContainerUpgrade.mock.calls
       .map(([upgrade]) => upgrade)
       .filter((upgrade) => upgrade.containerName === 'main')
@@ -134,42 +137,121 @@ describe('input capture', () => {
       .filter((upgrade) => upgrade.containerName === 'main');
     expect(mainWrites.map((upgrade) => upgrade.content)).toEqual(['private old answer', 'Session changed']);
   });
-  it('captures input on the startup text page and on a fallback rebuild', async () => {
+  it('keeps a native action and the menu if the launch image fails, then retires the image slot', async () => {
     const { bridge, textContainerUpgrade, createStartUpPageContainer, rebuildPageContainer } = makeFakeBridge();
+    const updateImageRawData = vi.fn(async (_update: ImageRawDataUpdate) => ImageRawDataUpdateResult.sendFailed);
+    Object.assign(bridge, { updateImageRawData });
     const renderer = new GlassesRenderer(bridge);
 
-    await renderer.init();
+    await renderer.init({ ready: true });
+    expect(renderer.readyImageShown).toBe(false);
     const initial = createStartUpPageContainer.mock.calls[0][0];
     expect(validateEvenHubPageContainer(initial)).toEqual({ valid: true });
-    expect(initial.containerTotalNum).toBe(3);
-    expect(initial.textObject?.filter((part) => part.isEventCapture === 1)).toHaveLength(1);
-    expect(initial.textObject?.find((part) => part.containerName === 'main')).toMatchObject({
-      isEventCapture: 1,
-      borderWidth: 1,
-      paddingLength: 10,
+    expect(initial.textObject).toHaveLength(1);
+    expect(initial.textObject?.[0]).toMatchObject({
+      content: 'Hold to ask', isEventCapture: 1,
     });
-    expect(initial.textObject?.find((part) => part.containerName === 'brand')).toMatchObject({
-      content: 'C O M P A N I O N',
-      isEventCapture: 0,
-    });
-    expect(initial.textObject?.find((part) => part.containerName === 'context')).toMatchObject({
-      content: 'READY / ASK',
-      isEventCapture: 0,
-    });
+    expect(initial.imageObject).toHaveLength(1);
+    expect(updateImageRawData.mock.calls[0][0].imageData).toBeInstanceOf(Uint8Array);
     expect(initial.menuObject?.menuItems?.map((item) => item.itemName)).toEqual([
       'Today', 'Ask', 'Remember', 'Go', 'Agents',
     ]);
 
-    textContainerUpgrade.mockResolvedValue(false);
     await renderer.displayText('hello');
     const rebuilt = rebuildPageContainer.mock.calls[0][0];
     expect(validateEvenHubPageContainer(rebuilt)).toEqual({ valid: true });
-    expect(rebuilt.containerTotalNum).toBe(3);
+    expect(rebuilt.containerTotalNum).toBe(2);
     expect(rebuilt.textObject?.filter((part) => part.isEventCapture === 1)).toHaveLength(1);
     expect(rebuilt.textObject?.find((part) => part.containerName === 'main')?.content).toBe('hello');
     expect(rebuilt.menuObject?.menuItems?.map((item) => item.itemID)).toEqual([
       101, 102, 103, 104, 105,
     ]);
+    await renderer.displayText('hello again');
+    expect(rebuildPageContainer).toHaveBeenCalledOnce();
+    expect(updateImageRawData).toHaveBeenCalledOnce();
+    expect(textContainerUpgrade.mock.lastCall?.[0].content).toBe('hello again');
+  });
+
+  it('replaces a stale page after WebView reload even without image support', async () => {
+    const { bridge, createStartUpPageContainer, rebuildPageContainer } = makeFakeBridge();
+    createStartUpPageContainer.mockResolvedValue(StartUpPageCreateResult.invalid);
+    const renderer = new GlassesRenderer(bridge);
+    expect(await renderer.init({ ready: true })).toBe(true);
+    const page = rebuildPageContainer.mock.calls[0][0];
+    expect(validateEvenHubPageContainer(page)).toEqual({ valid: true });
+    expect(page.textObject?.[0]).toMatchObject({ content: 'Hold to ask', isEventCapture: 1 });
+    expect(page.menuObject?.menuItems).toHaveLength(5);
+  });
+
+  it('recovers a rejected create with a preview-only note cue and an acknowledged orbit', async () => {
+    const { bridge, createStartUpPageContainer, rebuildPageContainer } = makeFakeBridge();
+    createStartUpPageContainer.mockRejectedValue(new Error('already open'));
+    bridge.updateImageRawData = async () => ImageRawDataUpdateResult.success;
+    const renderer = new GlassesRenderer(bridge);
+    expect(await renderer.init({ ready: true, preview: true })).toBe(true);
+    expect(rebuildPageContainer.mock.calls[0][0].textObject?.[0]?.content).toBe('Send a note');
+    expect(renderer.readyImageShown).toBe(true);
+    await renderer.displayText('Meet at the west entrance', 'Note');
+    expect(renderer.readyImageShown).toBe(false);
+  });
+
+  it('serializes reset behind the image but releases it if the image never acknowledges', async () => {
+    vi.useFakeTimers();
+    try {
+      const { bridge, rebuildPageContainer } = makeFakeBridge();
+      let release!: (value: ImageRawDataUpdateResult) => void;
+      const image = new Promise<ImageRawDataUpdateResult>(resolve => { release = resolve; });
+      bridge.updateImageRawData = vi.fn(() => image);
+      const renderer = new GlassesRenderer(bridge);
+      const ready = renderer.init({ ready: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(bridge.updateImageRawData).toHaveBeenCalledOnce();
+      const reset = renderer.resetSession();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(rebuildPageContainer).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
+      await Promise.all([ready, reset]);
+      expect(rebuildPageContainer.mock.lastCall?.[0].textObject?.[1].content).toBe('Session changed');
+      release(ImageRawDataUpdateResult.success);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(renderer.readyPageActive).toBe(false);
+      expect(renderer.readyImageShown).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not expose pages from a failed initial note on a later swipe', async () => {
+    const { bridge, rebuildPageContainer } = makeFakeBridge();
+    const renderer = new GlassesRenderer(bridge);
+    await renderer.init({ ready: true });
+    rebuildPageContainer.mockResolvedValue(false);
+    const first = renderer.displayText('private note '.repeat(60), 'Note');
+    const swipe = renderer.nextPage();
+    expect(renderer.pageCount).toBe(0);
+    await expect(first).rejects.toThrow();
+    await swipe;
+    rebuildPageContainer.mockClear().mockResolvedValue(true);
+    await renderer.nextPage();
+    expect(rebuildPageContainer).not.toHaveBeenCalled();
+    expect(renderer.pageCount).toBe(0);
+  });
+
+  it('keeps all answer lines across page boundaries and clears paging on status', async () => {
+    const { bridge, textContainerUpgrade } = makeFakeBridge();
+    const renderer = new GlassesRenderer(bridge);
+    const lines = Array.from({ length: 11 }, (_, i) => `Stop ${i + 1}`);
+    await renderer.init();
+    await renderer.displayText(lines.join('\n'));
+    await renderer.nextPage();
+    await renderer.nextPage();
+    const writes = textContainerUpgrade.mock.calls.map(([part]) => part);
+    expect(writes.filter(p => p.containerName === 'main').flatMap(p => p.content?.split('\n'))).toEqual(lines);
+    expect(writes.filter(p => p.containerName === 'context').map(p => p.content?.slice(-3)))
+      .toEqual(['1/3', '2/3', '3/3']);
+    await renderer.showStatus('Listening…', '');
+    await renderer.prevPage();
+    expect(textContainerUpgrade.mock.lastCall?.[0].content).toBe('Listening…');
   });
 
   it('updates context once per state change, then streams only the answer slot', async () => {
