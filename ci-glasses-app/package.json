@@ -21,7 +21,7 @@
     "brand:sync": "node scripts/sync-brand.mjs",
     "build:routines": "tsc --noEmit && vite build routines && node scripts/verify-routines.mjs",
     "pack:routines": "npm run build:routines && cd routines && evenhub pack app.json dist --sdk-ver 0.0.16 --output ci-companion-routines.ehpk",
-    "build:beta": "tsc --noEmit && vite build beta",
+    "build:beta": "tsc --noEmit && vite build beta && node scripts/verify-beta.mjs",
     "pack:beta": "npm run build:beta && cd beta && evenhub pack app.json dist --sdk-ver 0.0.16 --output ci-companion-beta.ehpk"
   },
   "dependencies": {
