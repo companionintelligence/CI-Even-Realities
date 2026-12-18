@@ -45,8 +45,8 @@ jobs:
           TESTS: ${{ steps.tests.outcome }}
         run: |
           {
-            printf '### Critical glasses capture and identity\\n\\n'
-            printf 'Commit %s\\n' "$GITHUB_SHA"
-            printf 'Glasses identity, microphone capture, agent session, Memory and network allowlist: %s\\n' "${TESTS:-skipped}"
-            printf 'Physical devices and live production: skipped (isolated CI)\\n'
+            printf '### Critical glasses capture and identity\n\n'
+            printf 'Commit %s\n' "$GITHUB_SHA"
+            printf 'Glasses identity, microphone capture, agent session, Memory and network allowlist: %s\n' "${TESTS:-skipped}"
+            printf 'Physical devices and live production: skipped (isolated CI)\n'
           } >> "$GITHUB_STEP_SUMMARY"
