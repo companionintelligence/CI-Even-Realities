@@ -1,0 +1,52 @@
+name: Critical glasses capture and identity
+
+on:
+  pull_request:
+  schedule:
+    - cron: '13 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: critical-journey-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  critical:
+    name: Even Glasses authentication and Memory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20.19.0'
+          package-manager-cache: false
+      - name: Install locked glasses and agent-hub dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          npm ci --prefix ci-glasses-app --no-audit --no-fund
+          npm ci --prefix agent-hub --no-audit --no-fund
+      - name: Exercise OIDC, microphone capture, session and Memory contracts
+        id: tests
+        run: |
+          (cd ci-glasses-app && npx --no-install vitest run src/auth/__tests__/AuthStore.test.ts src/auth/__tests__/OidcClient.test.ts src/auth/__tests__/TokenProvider.test.ts src/auth/__tests__/StoragePort.test.ts src/audio/__tests__/MicCapture.test.ts src/config/__tests__/useMemory.test.ts)
+          (cd agent-hub && npm test -- src/__tests__/auth.test.ts src/__tests__/sessions.test.ts src/__tests__/memory.test.ts src/__tests__/memoryMiddleware.test.ts)
+          node --test ci-glasses-app/scripts/check-network-allowlist.test.mjs
+      - name: Record evidence
+        if: always()
+        env:
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          {
+            printf '### Critical glasses capture and identity\\n\\n'
+            printf 'Commit %s\\n' "$GITHUB_SHA"
+            printf 'Glasses identity, microphone capture, agent session, Memory and network allowlist: %s\\n' "${TESTS:-skipped}"
+            printf 'Physical devices and live production: skipped (isolated CI)\\n'
+          } >> "$GITHUB_STEP_SUMMARY"
