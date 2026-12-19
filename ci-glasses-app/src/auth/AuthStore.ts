@@ -14,6 +14,7 @@
 import { sameOidcBinding, type OidcClient, type TokenSet } from './OidcClient.ts';
 import type { StoragePort } from './StoragePort.ts';
 import { decodeJwtClaims } from './pkce.ts';
+import type { TokenAlgRequest } from './TokenAlgPolicy.ts';
 
 export interface Identity {
   sub?: string;
@@ -38,9 +39,14 @@ export class AuthStore {
   private readonly anchorStorage: StoragePort;
   private readonly sessionListeners = new Set<() => void>();
 
+  /**
+   * @param chooseTokenAlg Decides `ci_token_alg` for each refresh
+   *        (TokenAlgPolicy.choose). Absent or failing means Ed25519.
+   */
   constructor(
     private client: OidcClient,
-    private storage: StoragePort
+    private storage: StoragePort,
+    private readonly chooseTokenAlg?: () => Promise<TokenAlgRequest>
   ) {
     this.anchorStorage = storage;
     this.storages.add(storage);
@@ -263,7 +269,8 @@ export class AuthStore {
 
     const promise: Promise<string | undefined> = (async () => {
       try {
-        const next = await this.client.refresh(refreshToken, previous.binding);
+        const tokenAlg = await this.chooseTokenAlg?.().catch(() => undefined);
+        const next = await this.client.refresh(refreshToken, previous.binding, tokenAlg);
         if (epoch !== this.sessionEpoch) return undefined;
         if (!this.matchesCurrentConfig(previous) ||
             !sameOidcBinding(next.binding, previous.binding)) {

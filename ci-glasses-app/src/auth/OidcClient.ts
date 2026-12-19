@@ -15,16 +15,15 @@
  * The client holds no secret (public client) — safe for a shippable web
  * bundle. See notes/even-realities-resources.md §"Security model".
  *
- * Token algorithm: this client never sends `ci_token_alg`, so Portal signs its
- * tokens Ed25519. Companion Hub ADR 004 decision 6 has a capture client ask
- * for ML-DSA-65 only when a Memory checks its token. These tokens go to the
- * Companion Glasses Bridge (agent-hub), which checks EdDSA only and has no
- * way to say it accepts more; it reaches Memory with its own API key. Portal
- * switches `ci-even` itself (ADR 004 rule 3.3) once the Bridge accepts ML-DSA-65.
+ * Token algorithm: the code exchange and refresh carry `ci_token_alg=ML-DSA-65`
+ * only when the caller asks for it, which it does when the Bridge that checks
+ * the token lists ML-DSA-65 (TokenAlgPolicy.ts, Companion Hub ADR 004
+ * decision 6). Otherwise Portal signs Ed25519.
  */
 
 import { createPkcePair, randomUrlToken } from './pkce.ts';
 import type { StoragePort } from './StoragePort.ts';
+import { ML_DSA_65, type TokenAlgRequest } from './TokenAlgPolicy.ts';
 
 export interface OidcConfig {
   /**
@@ -79,6 +78,14 @@ interface PendingAuth {
   redirectUri: string;
   createdAt: number;
   binding: OidcBinding;
+  /** `ci_token_alg` decided before the redirect; absent means Ed25519. */
+  tokenAlg?: TokenAlgRequest;
+}
+
+/** Add `ci_token_alg` to a token request when ML-DSA-65 was asked for. */
+function withTokenAlg(body: URLSearchParams, tokenAlg: TokenAlgRequest): URLSearchParams {
+  if (tokenAlg === ML_DSA_65) body.set('ci_token_alg', ML_DSA_65);
+  return body;
 }
 
 const PENDING_KEY = 'ci-oidc-pending';
@@ -206,7 +213,7 @@ export class OidcClient {
    * Begin login: persist a PKCE + state record and return the authorize URL.
    * Callers navigate the WebView to it (see {@link redirectToLogin}).
    */
-  async createAuthorizeUrl(): Promise<string> {
+  async createAuthorizeUrl(tokenAlg?: TokenAlgRequest): Promise<string> {
     const config = { ...this.config };
     const binding = this.getBinding();
     const endpoints = await this.discover(binding);
@@ -222,6 +229,7 @@ export class OidcClient {
       redirectUri,
       createdAt: Date.now(),
       binding,
+      ...(tokenAlg === ML_DSA_65 ? { tokenAlg } : {}),
     };
     await this.storage.set(PENDING_KEY, JSON.stringify(pending));
     this.assertCurrentBinding(binding);
@@ -238,8 +246,8 @@ export class OidcClient {
   }
 
   /** Convenience: begin login and navigate the current WebView to the IdP. */
-  async redirectToLogin(): Promise<void> {
-    const url = await this.createAuthorizeUrl();
+  async redirectToLogin(tokenAlg?: TokenAlgRequest): Promise<void> {
+    const url = await this.createAuthorizeUrl(tokenAlg);
     if (typeof location !== 'undefined') location.assign(url);
   }
 
@@ -291,7 +299,9 @@ export class OidcClient {
       throw new Error('Sign-in settings changed or the login expired. Start sign-in again.');
     }
 
-    const tokens = await this.exchangeCode(code, pending.codeVerifier, pending.redirectUri, binding);
+    const tokens = await this.exchangeCode(
+      code, pending.codeVerifier, pending.redirectUri, binding, pending.tokenAlg
+    );
     await this.storage.remove(PENDING_KEY);
     return tokens;
   }
@@ -300,27 +310,28 @@ export class OidcClient {
     code: string,
     codeVerifier: string,
     redirectUri: string,
-    binding: OidcBinding
+    binding: OidcBinding,
+    tokenAlg: TokenAlgRequest
   ): Promise<TokenSet> {
     const endpoints = await this.discover(binding);
-    const body = new URLSearchParams({
+    const body = withTokenAlg(new URLSearchParams({
       grant_type: 'authorization_code',
       code,
       redirect_uri: redirectUri,
       client_id: binding.clientId,
       code_verifier: codeVerifier,
-    });
+    }), tokenAlg);
     return this.tokenRequest(endpoints.token_endpoint, body, binding);
   }
 
   /** Exchange a refresh token for a fresh token set. */
-  async refresh(refreshToken: string, binding: OidcBinding): Promise<TokenSet> {
+  async refresh(refreshToken: string, binding: OidcBinding, tokenAlg?: TokenAlgRequest): Promise<TokenSet> {
     const endpoints = await this.discover(binding);
-    const body = new URLSearchParams({
+    const body = withTokenAlg(new URLSearchParams({
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
       client_id: binding.clientId,
-    });
+    }), tokenAlg);
     const next = await this.tokenRequest(endpoints.token_endpoint, body, binding);
     // Providers may omit a rotated refresh token; keep the old one if so.
     if (!next.refreshToken) next.refreshToken = refreshToken;

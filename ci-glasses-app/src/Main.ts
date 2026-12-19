@@ -44,6 +44,7 @@ import { ChatView } from './ui/ChatView.ts';
 import { SettingsView, type AuthPanel } from './ui/SettingsView.ts';
 import { OidcClient } from './auth/OidcClient.ts';
 import { AuthStore } from './auth/AuthStore.ts';
+import { TokenAlgPolicy } from './auth/TokenAlgPolicy.ts';
 import { localStoragePort, bridgeStoragePort } from './auth/StoragePort.ts';
 import {
   captureTurnBinding,
@@ -92,7 +93,10 @@ async function main(): Promise<void> {
     return { issuer: c.oidcIssuer, clientId: c.oidcClientId, scope: c.oidcScope };
   };
   const oidcClient = new OidcClient(oidcConfigFromSettings(), localStoragePort);
-  const authStore = new AuthStore(oidcClient, localStoragePort);
+  // Ask Portal for ML-DSA-65 tokens only when the Bridge that checks them
+  // lists ML-DSA-65 (Companion Hub ADR 004 decision 6).
+  const tokenAlgPolicy = new TokenAlgPolicy(() => settings.get().baseUrl, localStoragePort);
+  const authStore = new AuthStore(oidcClient, localStoragePort, () => tokenAlgPolicy.choose());
   await authStore.load();
 
   function applyOidcSettings(): void {
@@ -108,7 +112,7 @@ async function main(): Promise<void> {
       untrustedBackendOverride
         ? new StaticKeyProvider(() => '')
         : c.authMode === 'oidc'
-        ? new OidcTokenProvider(authStore)
+        ? new OidcTokenProvider(authStore, tokenAlgPolicy)
         : new StaticKeyProvider(() => settings.get().apiKey);
     adapter.setTokenProvider(tokenProvider);
   }
@@ -137,7 +141,7 @@ async function main(): Promise<void> {
     getIdentity: () => authStore.getIdentity(),
     signIn: async () => {
       applyOidcSettings();
-      await oidcClient.redirectToLogin();
+      await oidcClient.redirectToLogin(await tokenAlgPolicy.choose({ fresh: true }));
     },
     signOut: async () => {
       clearPrivateConversation();
