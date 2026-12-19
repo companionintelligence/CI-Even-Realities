@@ -14,6 +14,13 @@
  *
  * The client holds no secret (public client) — safe for a shippable web
  * bundle. See notes/even-realities-resources.md §"Security model".
+ *
+ * Token algorithm: this client never sends `ci_token_alg`, so Portal signs its
+ * tokens Ed25519. Companion Hub ADR 004 decision 6 has a capture client ask
+ * for ML-DSA-65 only when a Memory checks its token. These tokens go to the
+ * Companion Glasses Bridge (agent-hub), which checks EdDSA only and has no
+ * way to say it accepts more; it reaches Memory with its own API key. Portal
+ * switches `ci-even` itself (ADR 004 rule 3.3) once the Bridge accepts ML-DSA-65.
  */
 
 import { createPkcePair, randomUrlToken } from './pkce.ts';
