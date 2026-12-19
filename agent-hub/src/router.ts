@@ -20,6 +20,7 @@ import { bindSession, getSession, getSessionPrincipal } from './sessions.ts';
 import { startTurn, getTurn, cancelTurn } from './streamBuffer.ts';
 import type { HubConfig } from './config.ts';
 import { makePortalVerifier, type PortalTokenVerifier } from './auth.ts';
+import { PORTAL_TOKEN_ALGS } from './portalMlDsa.ts';
 import { classifyIntent } from './routing/intent.ts';
 import { wantsMemoryAugment, withMemoryAugment } from './middleware/memory.ts';
 import { handleTranscription } from './stt.ts';
@@ -214,6 +215,10 @@ export function makeRouter(deps: RouterDeps) {
           service: 'ci-glasses-agent-hub',
           kind: defaultKind,
           kinds: [...registry.keys()],
+          // Portal token signatures this Bridge verifies, named as Memory's
+          // /api/health names them. The glasses app asks Portal for ML-DSA-65
+          // only when this lists it (Companion Hub ADR 004 decision 6).
+          portalTokenAlgs: PORTAL_TOKEN_ALGS,
         })
       );
       return;
@@ -242,6 +247,7 @@ export function makeRouter(deps: RouterDeps) {
       res.end(JSON.stringify({
         service: 'ci-glasses-agent-hub',
         version: 1,
+        portalTokenAlgs: PORTAL_TOKEN_ALGS,
         auth: auth.principal.startsWith('portal:')
           ? 'portal'
           : auth.principal === 'static' ? 'static' : 'local',

@@ -21,6 +21,7 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@noble/post-quantum": "0.8.0",
     "jose": "^5.9.6"
   },
   "devDependencies": {

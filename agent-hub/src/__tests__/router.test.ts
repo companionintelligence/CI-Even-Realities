@@ -77,7 +77,12 @@ describe('router', () => {
     await withServer(router, async (port) => {
       const r = await fetch(`http://localhost:${port}/healthz`);
       const body = await r.json();
-      expect(body).toMatchObject({ ok: true, service: 'ci-glasses-agent-hub', kind: 'openai' });
+      expect(body).toMatchObject({
+        ok: true,
+        service: 'ci-glasses-agent-hub',
+        kind: 'openai',
+        portalTokenAlgs: ['EdDSA', 'ML-DSA-65'],
+      });
       expect(body.kinds).toContain('openai');
     });
   });
@@ -193,6 +198,7 @@ describe('router', () => {
       expect(body).toEqual({
         service: 'ci-glasses-agent-hub',
         version: 1,
+        portalTokenAlgs: ['EdDSA', 'ML-DSA-65'],
         auth: 'static',
         kinds: ['openai', 'memory'],
         defaultRoute: 'openai',
