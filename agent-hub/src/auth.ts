@@ -8,11 +8,14 @@
  *
  * This is a direct port of CI-Server's `PortalTokenService` verify path: `jose`
  * `createRemoteJWKSet` + `jwtVerify`, checking issuer, audience, expiry, and
- * EdDSA signature. Strict Bridge mode requires the exact ci-even client token.
+ * the signature: EdDSA through jose, ML-DSA-65 through noble from the same
+ * cached JWKS (portalMlDsa.ts). Strict Bridge mode requires the exact ci-even
+ * client token.
  */
 
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey, type KeyLike } from 'jose';
+import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey, type KeyLike } from 'jose';
 import type { HubConfig } from './config.ts';
+import { PORTAL_ML_DSA_ALG, portalTokenAlg, verifyPortalMlDsaJwt, type PortalKeySource } from './portalMlDsa.ts';
 
 export interface VerifyResult {
   ok: boolean;
@@ -33,17 +36,20 @@ export interface PortalVerifierOptions {
 }
 
 export class PortalTokenVerifier {
-  private jwks?: JWTVerifyGetKey;
+  private jwks?: ReturnType<typeof createRemoteJWKSet>;
   private readonly audiences: string[];
 
   /**
    * @param keyOverride Test seam: a fixed key / resolver used instead of the
    *        remote JWKS (so unit tests can verify against a locally-generated
    *        Ed25519 key without network access).
+   * @param mlDsaKeysOverride Test seam: the key set ML-DSA-65 tokens are
+   *        checked against instead of the remote JWKS.
    */
   constructor(
     private readonly opts: PortalVerifierOptions,
-    private readonly keyOverride?: KeyLike | Uint8Array | JWTVerifyGetKey
+    private readonly keyOverride?: KeyLike | Uint8Array | JWTVerifyGetKey,
+    private readonly mlDsaKeysOverride?: PortalKeySource
   ) {
     this.audiences = (opts.audience ?? '')
       .split(',')
@@ -55,10 +61,30 @@ export class PortalTokenVerifier {
     return this.opts.enabled;
   }
 
-  private getKey(): KeyLike | Uint8Array | JWTVerifyGetKey {
-    if (this.keyOverride) return this.keyOverride;
+  private remoteJwks(): ReturnType<typeof createRemoteJWKSet> {
     if (!this.jwks) this.jwks = createRemoteJWKSet(new URL(this.opts.jwksUri));
     return this.jwks;
+  }
+
+  private getKey(): KeyLike | Uint8Array | JWTVerifyGetKey {
+    return this.keyOverride ?? this.remoteJwks();
+  }
+
+  /** Check the signature and the claims jwtVerify checks; ML-DSA-65 with noble, all else with jose (EdDSA only). */
+  private async verifySignedPayload(token: string): Promise<JWTPayload> {
+    if (portalTokenAlg(token) === PORTAL_ML_DSA_ALG) {
+      const { payload } = await verifyPortalMlDsaJwt(token, this.mlDsaKeysOverride ?? this.remoteJwks(), {
+        issuer: this.opts.issuer,
+        audience: this.audiences,
+      });
+      return payload;
+    }
+    const { payload } = await jwtVerify(token, this.getKey() as JWTVerifyGetKey, {
+      issuer: this.opts.issuer,
+      audience: this.audiences,
+      algorithms: ['EdDSA'],
+    });
+    return payload;
   }
 
   async verify(token: string): Promise<VerifyResult> {
@@ -67,11 +93,7 @@ export class PortalTokenVerifier {
       return { ok: false, error: 'oidc_owner_or_audience_unconfigured' };
     }
     try {
-      const { payload } = await jwtVerify(token, this.getKey() as JWTVerifyGetKey, {
-        issuer: this.opts.issuer,
-        audience: this.audiences,
-        algorithms: ['EdDSA'],
-      });
+      const payload = await this.verifySignedPayload(token);
       // jose validates exp when present; a signed token with no exp would
       // otherwise remain usable forever. Portal access tokens always have it.
       if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= Date.now() / 1000) {

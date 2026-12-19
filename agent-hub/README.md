@@ -10,7 +10,7 @@ See [`../architecture.md`](../architecture.md) for the full design.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET`  | `/healthz` | Public liveness and `ci-glasses-agent-hub` service marker; does not verify a credential |
+| `GET`  | `/healthz` | Public liveness and `ci-glasses-agent-hub` service marker, plus `portalTokenAlgs` (the Portal token signatures it verifies: `EdDSA`, `ML-DSA-65`); does not verify a credential |
 | `GET`  | `/v1/capabilities` | Bearer-authenticated routes available to this credential, default route, and configured STT/Memory flags; `401` for a rejected bearer; never returns a token or account identity |
 | `POST` | `/v1/chat/completions` | OpenAI-shaped request. Returns SSE when `stream: true`; returns a single JSON `chat.completion` object when `stream: false` |
 | `POST` | `/v1/audio/transcriptions` | Whisper-compatible STT proxy: forwards multipart audio verbatim to `STT_URL`, injecting `STT_API_KEY` server-side. `501` when `STT_URL` is unset |
@@ -65,9 +65,9 @@ AGENT_KIND=openai DOWNSTREAM_URL=https://api.openai.com DOWNSTREAM_API_KEY=sk-..
 | `OPENCLAW_TOKEN` | *(empty)* | Bearer for the Gateway |
 | `AGENT_CWD` | `process.cwd()` | Working directory for coding-agent subprocesses |
 | `PORTAL_OIDC_ENABLED` | `false` | When `true`, accept CI-Portal-issued JWTs (verified via JWKS). Static `HUB_TOKEN` also works unless Portal-only mode is enabled. |
-| `PORTAL_OIDC_ONLY` | `false` | When `true`, reject static and anonymous requests even if `HUB_TOKEN` is set. Startup requires enabled OIDC, a nonempty owner subject, and exactly the `ci-even` audience. Verification also requires an expiring EdDSA access token with only the `ci-even` audience and matching `client_id`. Set this to a literal `true` in the protected Bridge container environment. |
+| `PORTAL_OIDC_ONLY` | `false` | When `true`, reject static and anonymous requests even if `HUB_TOKEN` is set. Startup requires enabled OIDC, a nonempty owner subject, and exactly the `ci-even` audience. Verification also requires an expiring EdDSA or ML-DSA-65 access token with only the `ci-even` audience and matching `client_id`. Set this to a literal `true` in the protected Bridge container environment. |
 | `PORTAL_OIDC_ISSUER` | `https://hub.ci.computer` (or `CI_CLOUD_URL`) | Expected `iss` claim. |
-| `PORTAL_OIDC_JWKS_URI` | `${issuer}/api/auth/jwks` | JWKS endpoint used to verify EdDSA signatures. |
+| `PORTAL_OIDC_JWKS_URI` | `${issuer}/api/auth/jwks` | JWKS endpoint used to verify EdDSA and ML-DSA-65 signatures. ML-DSA-65 is checked with `@noble/post-quantum`, because jose cannot on Node 22 (`src/portalMlDsa.ts`). |
 | `PORTAL_OIDC_AUDIENCE` | `ci-even` | Allowed `aud` for glasses tokens (CI-Portal sets `aud === client_id`). Keep other clients out unless explicitly needed. |
 | `PORTAL_OIDC_SUBJECT` | *(empty; OIDC denied)* | The owner account's Portal JWT `sub`. Required for Portal token access; another account's valid token is rejected. |
 | `PORTAL_OIDC_ALLOWED_KINDS` | `openai,local-llm,memory,hermes,openclaw` | Targets an owner-issued Portal token may select. Coding CLIs require explicit opt-in. `auto` is checked after it resolves to a real target; memory augmentation requires `memory`. |
