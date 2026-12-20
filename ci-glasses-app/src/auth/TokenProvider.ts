@@ -10,6 +10,7 @@
 
 import type { AuthStore } from './AuthStore.ts';
 import type { AuthMode } from '../config/Settings.ts';
+import { jwtAlg, ML_DSA_65, type TokenAlgPolicy } from './TokenAlgPolicy.ts';
 
 export interface TokenProvider {
   /** OIDC providers must never resolve a token for a plain HTTP destination. */
@@ -17,10 +18,11 @@ export interface TokenProvider {
   /** The bearer to send, or undefined to send no Authorization header. */
   getBearer(): Promise<string | undefined>;
   /**
-   * Called after a 401. Returns true if a fresh bearer is now available and the
-   * request is worth retrying. Optional — static keys can't refresh.
+   * Called after a 401 with the bearer that was refused. Returns true if a
+   * fresh bearer is now available and the request is worth retrying.
+   * Optional — static keys can't refresh.
    */
-  onUnauthorized?(): Promise<boolean>;
+  onUnauthorized?(rejectedBearer?: string): Promise<boolean>;
   /** Changes on sign-in, sign-out, or session invalidation. */
   getSessionEpoch?(): number;
 }
@@ -38,11 +40,15 @@ export class StaticKeyProvider implements TokenProvider {
 /** OIDC provider backed by the {@link AuthStore} (auto-refreshing). */
 export class OidcTokenProvider implements TokenProvider {
   readonly kind = 'oidc' as const;
-  constructor(private store: AuthStore) {}
+  constructor(private store: AuthStore, private tokenAlgs?: TokenAlgPolicy) {}
   async getBearer(): Promise<string | undefined> {
     return this.store.getValidAccessToken();
   }
-  async onUnauthorized(): Promise<boolean> {
+  async onUnauthorized(rejectedBearer?: string): Promise<boolean> {
+    // The Bridge, or a Hub gateway in front of it, refused a post-quantum
+    // token: refresh without ci_token_alg, and keep to Ed25519 there for a
+    // day (Companion Hub ADR 004 decision 6). authedFetch retries only once.
+    if (jwtAlg(rejectedBearer) === ML_DSA_65) await this.tokenAlgs?.rememberEd25519Only();
     const token = await this.store.forceRefresh();
     return !!token;
   }
@@ -107,7 +113,7 @@ export async function authedFetch(
   assertCurrent();
   if (res.status !== 401 || !provider?.onUnauthorized) return res;
   assertCurrent();
-  const refreshed = await provider.onUnauthorized();
+  const refreshed = await provider.onUnauthorized(bearer);
   assertCurrent();
   if (!refreshed) return res;
   bearer = await provider.getBearer();
