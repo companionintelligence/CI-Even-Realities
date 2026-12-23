@@ -30,6 +30,8 @@ function verifier(over: Partial<{ enabled: boolean; strict: boolean; issuer: str
       jwksUri: 'https://unused.example/jwks',
       audience: over.audience ?? 'ci-hub,ci-even,ci-server',
       subject: over.subject ?? 'owner-1',
+      // The EdDSA path, which only PORTAL_ML_DSA_REQUIRED=off leaves open.
+      mlDsaRequired: false,
     },
     publicKey // key override — no network
   );

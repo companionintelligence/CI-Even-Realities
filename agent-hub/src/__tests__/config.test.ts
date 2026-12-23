@@ -39,6 +39,14 @@ describe('loadConfig', () => {
       expect(cfg.portalIssuer).toBe('https://hub.ci.computer');
     });
 
+    it('requires ML-DSA-65 Portal tokens unless PORTAL_ML_DSA_REQUIRED is off', () => {
+      expect(cfg.portalMlDsaRequired).toBe(true);
+      for (const value of ['', 'on', 'false', '0']) {
+        expect(loadConfig({ PORTAL_ML_DSA_REQUIRED: value }).portalMlDsaRequired).toBe(true);
+      }
+      expect(loadConfig({ PORTAL_ML_DSA_REQUIRED: ' OFF ' }).portalMlDsaRequired).toBe(false);
+    });
+
     it('derives portalJwksUri from the default issuer', () => {
       expect(cfg.portalJwksUri).toBe('https://hub.ci.computer/api/auth/jwks');
     });
@@ -303,6 +311,7 @@ describe('loadConfig', () => {
         downstreamApiKey: 'ollama',
         portalOidcEnabled: true,
         portalIssuer: 'https://hub.ci.computer',
+        portalMlDsaRequired: true,
         portalJwksUri: 'https://hub.ci.computer/api/auth/jwks',
         hermesGatewayUrl: 'http://ci-hermes:8642',
         hermesToken: 'hermes-seed',

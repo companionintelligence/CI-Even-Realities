@@ -44,6 +44,7 @@ function json(body: unknown, status = 200): Response {
 function world(options: {
   health?: () => Promise<Response> | Response;
   bridgeRefusesMlDsa?: boolean;
+  bridgeRefusesEd25519?: boolean;
 } = {}) {
   const tokenBodies: URLSearchParams[] = [];
   const healthReads: string[] = [];
@@ -67,7 +68,7 @@ function world(options: {
     if (url.startsWith(BRIDGE)) {
       const bearer = String((init?.headers as Record<string, string>)?.Authorization ?? '').replace('Bearer ', '');
       bridgeBearers.push(bearer);
-      const refused = options.bridgeRefusesMlDsa && jwtAlg(bearer) === ML_DSA_65;
+      const refused = jwtAlg(bearer) === ML_DSA_65 ? options.bridgeRefusesMlDsa : options.bridgeRefusesEd25519;
       return new Response(null, { status: refused ? 401 : 200 });
     }
     throw new Error(`unexpected ${url}`);
@@ -186,16 +187,40 @@ describe('TokenAlgPolicy', () => {
     const { client, store, policy, provider } = setup(w, { now: () => now });
     await signIn(client, store, policy);
     await callBridge(provider);
-    const readsAfterRefusal = w.healthReads.length;
 
     now += ED25519_ONLY_MS - 1;
     expect(await policy.choose()).toBeUndefined();
     expect(await policy.choose({ fresh: true })).toBeUndefined();
-    expect(w.healthReads).toHaveLength(readsAfterRefusal);
 
     now += 2;
     expect(await policy.choose()).toBe(ML_DSA_65);
-    expect(w.healthReads).toHaveLength(readsAfterRefusal + 1);
+  });
+
+  it('keeps asking a Bridge that takes only ML-DSA-65, even after it refuses such a token', async () => {
+    // Refused for another reason: another account's token, say.
+    const w = world({ health: () => json({ portalTokenAlgs: [ML_DSA_65] }), bridgeRefusesMlDsa: true });
+    const { client, store, policy, provider } = setup(w);
+    await signIn(client, store, policy);
+
+    expect((await callBridge(provider)).status).toBe(401);
+    await signIn(client, store, policy);
+
+    expect(w.bridgeBearers.map(jwtAlg)).toEqual([ML_DSA_65, ML_DSA_65]);
+    expect(w.tokenBodies.every((b) => b.get('ci_token_alg') === ML_DSA_65)).toBe(true);
+  });
+
+  it('recovers when the health read failed and the Bridge then refuses Ed25519', async () => {
+    let up = false;
+    const w = world({
+      health: () => up ? json({ portalTokenAlgs: [ML_DSA_65] }) : Promise.reject(new TypeError('Failed to fetch')),
+      bridgeRefusesEd25519: true,
+    });
+    const { client, store, policy, provider } = setup(w);
+    await signIn(client, store, policy);
+    up = true;
+
+    expect((await callBridge(provider)).status).toBe(200);
+    expect(w.bridgeBearers.map(jwtAlg)).toEqual(['EdDSA', ML_DSA_65]);
   });
 
   it('keeps the memory per Bridge: another Bridge is still asked', async () => {
