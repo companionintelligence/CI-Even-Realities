@@ -60,7 +60,12 @@ export interface HubConfig {
   portalOidcOnly: boolean;
   /** Expected `iss` claim, e.g. `https://hub.ci.computer`. */
   portalIssuer: string;
-  /** JWKS endpoint used to verify token signatures (EdDSA). */
+  /**
+   * Refuse a Portal token that is not signed ML-DSA-65 (post-quantum). On unless
+   * `PORTAL_ML_DSA_REQUIRED=off`, which is for a Portal that has no ML-DSA-65 key.
+   */
+  portalMlDsaRequired: boolean;
+  /** JWKS endpoint used to verify token signatures. */
   portalJwksUri: string;
   /** Comma-separated allowed `aud` values (CI-Portal sets aud === client_id). */
   portalAudience: string;
@@ -175,6 +180,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
     portalOidcEnabled,
     portalOidcOnly,
     portalIssuer,
+    portalMlDsaRequired: env['PORTAL_ML_DSA_REQUIRED']?.trim().toLowerCase() !== 'off',
     portalJwksUri,
     portalAudience,
     portalOwnerSub,

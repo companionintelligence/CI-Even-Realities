@@ -21,6 +21,7 @@ const BASE_CFG: HubConfig = {
   portalOidcEnabled: false,
   portalOidcOnly: false,
   portalIssuer: 'https://hub.ci.computer',
+  portalMlDsaRequired: true,
   portalJwksUri: 'https://hub.ci.computer/api/auth/jwks',
   portalAudience: 'ci-hub,ci-even,ci-server',
   portalOwnerSub: '',

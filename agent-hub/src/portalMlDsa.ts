@@ -19,8 +19,14 @@ import { errors, UnsecuredJWT, type JSONWebKeySet, type JWTPayload, type JWTVeri
 /** The JWS `alg` (RFC 9964) of Portal's post-quantum tokens. */
 export const PORTAL_ML_DSA_ALG = 'ML-DSA-65';
 
-/** The Portal token algorithms this Bridge verifies, as Memory reports them. */
-export const PORTAL_TOKEN_ALGS = ['EdDSA', PORTAL_ML_DSA_ALG] as const;
+/**
+ * The Portal token signatures this Bridge takes, named as Memory's /api/health names them. ML-DSA-65
+ * alone, unless the operator set `PORTAL_ML_DSA_REQUIRED=off`: accepting Ed25519 beside it would protect
+ * nothing, because whoever can forge Ed25519 just sends an Ed25519 token (Companion Hub ADR 004, decision 4).
+ */
+export function acceptedPortalTokenAlgs(mlDsaRequired: boolean): readonly string[] {
+  return mlDsaRequired ? [PORTAL_ML_DSA_ALG] : ['EdDSA', PORTAL_ML_DSA_ALG];
+}
 
 /** FIPS 204 sizes for ML-DSA-65, checked before noble is called. */
 const PUBLIC_KEY_BYTES = 1952;

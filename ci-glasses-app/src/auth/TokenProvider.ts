@@ -47,8 +47,11 @@ export class OidcTokenProvider implements TokenProvider {
   async onUnauthorized(rejectedBearer?: string): Promise<boolean> {
     // The Bridge, or a Hub gateway in front of it, refused a post-quantum
     // token: refresh without ci_token_alg, and keep to Ed25519 there for a
-    // day (Companion Hub ADR 004 decision 6). authedFetch retries only once.
+    // day, unless the Bridge takes nothing else (Companion Hub ADR 004
+    // decision 6). A refused Ed25519 token may mean the Bridge now requires
+    // ML-DSA-65, so ask it again. authedFetch retries only once.
     if (jwtAlg(rejectedBearer) === ML_DSA_65) await this.tokenAlgs?.rememberEd25519Only();
+    else this.tokenAlgs?.readAgain();
     const token = await this.store.forceRefresh();
     return !!token;
   }

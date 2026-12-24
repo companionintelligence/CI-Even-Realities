@@ -14,6 +14,11 @@
  * - If the Bridge (or a Hub gateway in front of it) refuses an ML-DSA-65
  *   token with 401, remember that Bridge as Ed25519-only for 24 hours, then
  *   ask again. The caller refreshes and retries once (see TokenProvider.ts).
+ * - A Bridge that lists `ML-DSA-65` without `EdDSA` requires it. It is always
+ *   asked for there, whatever is remembered: a 401 from it can mean another
+ *   account or a clock that is off, and Ed25519 could never get in.
+ * - If a Bridge refuses an Ed25519 token, read its health again before the
+ *   refresh: the last read may have failed, or the Bridge been updated since.
  */
 
 import { base64UrlDecode } from './pkce.ts';
@@ -50,9 +55,12 @@ function bridgeKey(raw: string): string {
   }
 }
 
+/** What a Bridge's health says about ML-DSA-65: the only signature it takes, one of them, or not listed. */
+type MlDsaSupport = 'required' | 'accepted' | 'none';
+
 export class TokenAlgPolicy {
-  /** One health read per Bridge per app run, unless a sign-in asks again. */
-  private readonly health = new Map<string, Promise<boolean>>();
+  /** One health read per Bridge per app run, unless a sign-in or a refused Ed25519 token asks again. */
+  private readonly health = new Map<string, Promise<MlDsaSupport>>();
 
   constructor(
     private readonly getBridgeUrl: () => string,
@@ -70,14 +78,20 @@ export class TokenAlgPolicy {
   async choose(options: { fresh?: boolean } = {}): Promise<TokenAlgRequest> {
     const key = bridgeKey(this.getBridgeUrl());
     if (!key) return undefined;
-    if (await this.isEd25519Only(key)) return undefined;
     if (options.fresh) this.health.delete(key);
-    let listed = this.health.get(key);
-    if (!listed) {
-      listed = this.readHealth(key);
-      this.health.set(key, listed);
+    let read = this.health.get(key);
+    if (!read) {
+      read = this.readHealth(key);
+      this.health.set(key, read);
     }
-    return (await listed) ? ML_DSA_65 : undefined;
+    const support = await read;
+    if (support === 'required') return ML_DSA_65;
+    return support === 'accepted' && !(await this.isEd25519Only(key)) ? ML_DSA_65 : undefined;
+  }
+
+  /** Read the current Bridge's health again before the next choice. */
+  readAgain(): void {
+    this.health.delete(bridgeKey(this.getBridgeUrl()));
   }
 
   /** Remember the current Bridge as Ed25519-only for 24 hours. Never throws. */
@@ -123,16 +137,16 @@ export class TokenAlgPolicy {
     }
   }
 
-  private async readHealth(key: string): Promise<boolean> {
+  private async readHealth(key: string): Promise<MlDsaSupport> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<false>((resolve) => {
+    const timeout = new Promise<MlDsaSupport>((resolve) => {
       timer = setTimeout(() => {
         controller.abort();
-        resolve(false);
+        resolve('none');
       }, this.timeoutMs);
     });
-    const read = (async () => {
+    const read = (async (): Promise<MlDsaSupport> => {
       try {
         const res = await this.fetchImpl(`${key}/healthz`, {
           headers: { Accept: 'application/json' },
@@ -140,11 +154,13 @@ export class TokenAlgPolicy {
           redirect: 'error',
           signal: controller.signal,
         });
-        if (!res.ok) return false;
+        if (!res.ok) return 'none';
         const body = (await res.json()) as { portalTokenAlgs?: unknown };
-        return Array.isArray(body?.portalTokenAlgs) && body.portalTokenAlgs.includes(ML_DSA_65);
+        const algs: unknown[] = Array.isArray(body?.portalTokenAlgs) ? body.portalTokenAlgs : [];
+        if (!algs.includes(ML_DSA_65)) return 'none';
+        return algs.includes('EdDSA') ? 'accepted' : 'required';
       } catch {
-        return false;
+        return 'none';
       }
     })();
     try {

@@ -8,8 +8,9 @@
  *
  * This is a direct port of CI-Server's `PortalTokenService` verify path: `jose`
  * `createRemoteJWKSet` + `jwtVerify`, checking issuer, audience, expiry, and
- * the signature: EdDSA through jose, ML-DSA-65 through noble from the same
- * cached JWKS (portalMlDsa.ts). Strict Bridge mode requires the exact ci-even
+ * the signature: ML-DSA-65 through noble from the cached JWKS
+ * (portalMlDsa.ts). EdDSA is refused unless `PORTAL_ML_DSA_REQUIRED=off`,
+ * which checks it through jose. Strict Bridge mode requires the exact ci-even
  * client token.
  */
 
@@ -33,6 +34,8 @@ export interface PortalVerifierOptions {
   audience: string;
   /** Only tokens for this Portal account may control the local hub. */
   subject: string;
+  /** Refuse a token that is not signed ML-DSA-65. */
+  mlDsaRequired: boolean;
 }
 
 export class PortalTokenVerifier {
@@ -70,7 +73,7 @@ export class PortalTokenVerifier {
     return this.keyOverride ?? this.remoteJwks();
   }
 
-  /** Check the signature and the claims jwtVerify checks; ML-DSA-65 with noble, all else with jose (EdDSA only). */
+  /** Check the signature and the claims jwtVerify checks; ML-DSA-65 with noble, EdDSA with jose when it is not refused. */
   private async verifySignedPayload(token: string): Promise<JWTPayload> {
     if (portalTokenAlg(token) === PORTAL_ML_DSA_ALG) {
       const { payload } = await verifyPortalMlDsaJwt(token, this.mlDsaKeysOverride ?? this.remoteJwks(), {
@@ -79,6 +82,7 @@ export class PortalTokenVerifier {
       });
       return payload;
     }
+    if (this.opts.mlDsaRequired) throw new Error('ml_dsa_65_required');
     const { payload } = await jwtVerify(token, this.getKey() as JWTVerifyGetKey, {
       issuer: this.opts.issuer,
       audience: this.audiences,
@@ -138,5 +142,6 @@ export function makePortalVerifier(cfg: HubConfig): PortalTokenVerifier {
     jwksUri: cfg.portalJwksUri,
     audience: cfg.portalAudience,
     subject: cfg.portalOwnerSub,
+    mlDsaRequired: cfg.portalMlDsaRequired,
   });
 }

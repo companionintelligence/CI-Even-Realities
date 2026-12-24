@@ -10,6 +10,11 @@ via its own `package.json` / Docker tag.
 
 ### 0.5.4 candidate
 
+- Agent Hub takes only Portal tokens signed ML-DSA-65 (post-quantum).
+  `PORTAL_ML_DSA_REQUIRED=off` takes Ed25519 again, for a Portal with no
+  ML-DSA-65 key. The app no longer falls back to Ed25519 for a day when such a
+  Bridge refuses a token for another reason, and asks the Bridge again when an
+  Ed25519 token is refused.
 - The phone mic button now requests Even Hub's phone PCM source; G2 long-press
   still requests the glasses source. Both recorded streams use the configured
   Whisper-compatible endpoint. The manifest declares `phone-microphone`.

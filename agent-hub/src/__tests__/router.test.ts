@@ -23,6 +23,7 @@ const BASE_CFG: HubConfig = {
   portalOidcEnabled: false,
   portalOidcOnly: false,
   portalIssuer: 'https://hub.ci.computer',
+  portalMlDsaRequired: true,
   portalJwksUri: 'https://hub.ci.computer/api/auth/jwks',
   portalAudience: 'ci-hub,ci-even,ci-server',
   portalOwnerSub: 'owner-1',
@@ -81,7 +82,7 @@ describe('router', () => {
         ok: true,
         service: 'ci-glasses-agent-hub',
         kind: 'openai',
-        portalTokenAlgs: ['EdDSA', 'ML-DSA-65'],
+        portalTokenAlgs: ['ML-DSA-65'],
       });
       expect(body.kinds).toContain('openai');
     });
@@ -198,7 +199,7 @@ describe('router', () => {
       expect(body).toEqual({
         service: 'ci-glasses-agent-hub',
         version: 1,
-        portalTokenAlgs: ['EdDSA', 'ML-DSA-65'],
+        portalTokenAlgs: ['ML-DSA-65'],
         auth: 'static',
         kinds: ['openai', 'memory'],
         defaultRoute: 'openai',
@@ -482,6 +483,7 @@ describe('router', () => {
         jwksUri: 'https://unused/jwks',
         audience: 'ci-hub',
         subject: 'owner-1',
+        mlDsaRequired: false,
       },
       publicKey
     );
@@ -532,6 +534,7 @@ describe('router', () => {
       jwksUri: 'https://unused/jwks',
       audience: 'ci-even',
       subject: 'owner-1',
+      mlDsaRequired: false,
     }, publicKey);
     const mint = (sub: string, aud = 'ci-even') => new SignJWT({ client_id: 'ci-even' })
       .setProtectedHeader({ alg: 'EdDSA' })

@@ -137,7 +137,7 @@ describe('PortalTokenVerifier with ML-DSA-65', () => {
         .setIssuedAt()
         .setExpirationTime('5m')
         .sign(ed.privateKey);
-    const verifier = (strict = true) => new PortalTokenVerifier(
+    const verifier = (strict = true, mlDsaRequired = true) => new PortalTokenVerifier(
       {
         enabled: true,
         strict,
@@ -145,6 +145,7 @@ describe('PortalTokenVerifier with ML-DSA-65', () => {
         jwksUri: 'https://unused.example/jwks',
         audience: 'ci-even',
         subject: 'owner-1',
+        mlDsaRequired,
       },
       local,
       mlDsaKeys
@@ -161,9 +162,11 @@ describe('PortalTokenVerifier with ML-DSA-65', () => {
     });
   });
 
-  it('still accepts an EdDSA token when the JWKS also lists an ML-DSA key', async () => {
+  it('refuses a good EdDSA token, and takes it when ML-DSA-65 is not required', async () => {
     const { verifier, signEd } = await portalJwks();
-    expect(await verifier().verify(await signEd({ client_id: 'ci-even' }))).toMatchObject({ ok: true });
+    const token = await signEd({ client_id: 'ci-even' });
+    expect(await verifier().verify(token)).toEqual({ ok: false, error: 'ml_dsa_65_required' });
+    expect(await verifier(true, false).verify(token)).toMatchObject({ ok: true });
   });
 
   it('applies the owner and strict client checks to ML-DSA-65 tokens too', async () => {
