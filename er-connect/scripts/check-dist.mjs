@@ -20,6 +20,8 @@
  *   - the CSP stays strict and bundle output stays under a size budget
  */
 import { darkTokens } from '@companionintelligence/tokens';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import vm from 'node:vm';
@@ -328,21 +330,19 @@ for (const name of ['screenshot-chat.webp', 'screenshot-settings.webp']) {
 // --- static shell uses the kit's own button classes ----------------------------------
 try {
   const { buttonVariants } = await import('@companionintelligence/ui');
-  const expected = {
-    'hero BUY (default)': buttonVariants({ variant: 'default' }),
-    'hero DOWNLOAD (outline)': buttonVariants({ variant: 'outline' }),
-    'header Docs (default sm)': buttonVariants({ variant: 'default', size: 'sm' }),
-  };
-  for (const [label, classes] of Object.entries(expected)) {
-    check(indexHtml.includes(`class="${classes}"`), `index.html static shell: ${label} classes drifted from the kit's buttonVariants`);
+  // React escapes characters in Tailwind selectors such as [&>svg]. Compare
+  // the serialized attribute on the actual destination, including those escapes.
+  function checkButton(html, href, options, label) {
+    const sample = renderToStaticMarkup(createElement('a', { className: buttonVariants(options) }));
+    const [attribute] = sample.match(/class="[^"]+"/);
+    check(anchorFor(html, href).some((tag) => tag.includes(attribute)),
+      `${label} classes drifted from the kit's buttonVariants`);
   }
-  // The 404 carries the same two hero callouts, so it must use the same classes.
-  for (const [label, classes] of [
-    ['404 BUY (default)', expected['hero BUY (default)']],
-    ['404 DOWNLOAD (outline)', expected['hero DOWNLOAD (outline)']],
-  ]) {
-    check(notFoundHtml.includes(`class="${classes}"`), `404.html: ${label} classes drifted from the kit's buttonVariants`);
+  for (const [name, html] of [['index.html', indexHtml], ['404.html', notFoundHtml]]) {
+    checkButton(html, links.BUY_URL, { variant: 'default' }, `${name}: BUY`);
+    checkButton(html, links.DOWNLOAD_URL, { variant: 'outline' }, `${name}: DOWNLOAD`);
   }
+  checkButton(indexHtml, links.DOCS_URL, { variant: 'default', size: 'sm' }, 'index.html: header Docs');
 } catch (error) {
   fail(`could not load @companionintelligence/ui to compare button classes: ${error.message}`);
 }
