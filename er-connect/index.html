@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#041620" />
+    <meta name="theme-color" content="__CI_BACKGROUND__" />
     <meta name="color-scheme" content="dark" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <title>CI Companion for Even Realities G2 — Setup &amp; Connect</title>
@@ -36,81 +36,7 @@
     <link rel="manifest" href="/site.webmanifest" />
   </head>
   <body>
-    <!--
-      First-paint shell. The page has real content, and working links, before the
-      JavaScript loads and when it cannot (crawlers, blocked scripts, restrictive
-      webviews). React replaces everything inside #root on start.
-      src/App.tsx renders the same header, hero, callouts and footer; keep the
-      two in step. scripts/check-dist.mjs fails the build if the links or the
-      button classes diverge.
-    -->
-    <div id="root">
-      <div class="ci-page">
-        <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:text-primary-foreground">Skip to main content</a>
-        <header class="mb-8 flex items-center justify-between gap-3">
-          <a href="https://ci.computer" title="Companion Intelligence" class="ci-brand -m-1 p-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <img src="/assets/ci-logo-white-banner.svg" width="139" height="44" alt="Companion Intelligence" class="ci-logo" />
-          </a>
-          <nav aria-label="Page" class="flex items-center gap-1">
-            <a class="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90 h-8 rounded-md px-3 text-xs" href="https://docs.ci.computer/docs/apps-available/first-party-apps/even-realities">Docs</a>
-          </nav>
-        </header>
-
-        <main id="main" tabindex="-1" class="flex flex-1 flex-col gap-5 focus:outline-none">
-          <div class="text-center">
-            <h1 class="text-2xl font-extrabold tracking-tight">
-              Talk to any AI through your <span class="text-primary">Even Realities G2</span>
-            </h1>
-            <p class="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
-              Set up CI Companion, sign in, and connect a backend: three steps to your glasses talking
-              to an AI.
-            </p>
-            <div class="mx-auto mt-4 grid max-w-sm grid-cols-1 gap-2 min-[420px]:grid-cols-2">
-              <a class="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground shadow hover:bg-primary/90 h-9 px-4 py-2" href="https://ci.computer/core">Shop Core Computers</a>
-              <a class="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground h-9 px-4 py-2" href="https://ci.computer/download">Download Companion</a>
-            </div>
-            <p class="mx-auto mt-2 max-w-sm text-xs text-muted-foreground">
-              Companion Core: a private, cloud-free AI lab. Companion Hub: turn any computer into a
-              home AI hub.
-            </p>
-          </div>
-
-          <section class="mt-2" aria-labelledby="steps-title">
-            <h2 id="steps-title" class="text-base font-bold">Set up in three steps</h2>
-            <ol class="mt-3 flex list-decimal flex-col gap-3 pl-5 text-sm">
-              <li><strong class="font-semibold">Install.</strong> CI Companion for Even Realities G2 is a developer preview with no public download or store listing yet. If Companion Intelligence has given you access, follow the <a class="underline underline-offset-4" href="https://docs.ci.computer/docs/apps-available/first-party-apps/even-realities#install-the-app">install steps in the docs</a>.</li>
-              <li><strong class="font-semibold">Connect.</strong> Sign in with Companion Intelligence, then enter the address of your Companion Hub.</li>
-              <li><strong class="font-semibold">Talk.</strong> Long-press the G2 touchbar, or tap the mic in the app, to ask a question. The answer streams onto the HUD as it arrives.</li>
-            </ol>
-          </section>
-
-          <h2 class="sr-only">Set up CI Companion</h2>
-          <div class="rounded-lg border bg-card text-card-foreground shadow-sm">
-            <div class="min-h-[22rem] p-4">
-              <noscript>
-                <p class="text-sm">
-                  The setup and sign-in steps need JavaScript. Without it, read the
-                  <a class="underline underline-offset-4" href="https://docs.ci.computer/docs/apps-available/first-party-apps/even-realities">CI Companion docs</a>
-                  or visit <a class="underline underline-offset-4" href="https://ci.computer">Companion Intelligence</a>.
-                </p>
-              </noscript>
-            </div>
-          </div>
-        </main>
-
-        <footer class="mt-10 border-t border-border pt-3 text-xs text-muted-foreground">
-          <nav aria-label="Companion Intelligence" class="flex flex-wrap items-center justify-center">
-            <a class="inline-flex min-h-11 items-center px-2.5 underline-offset-4 hover:text-foreground hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="https://ci.computer">Companion Intelligence</a>
-            <a class="inline-flex min-h-11 items-center px-2.5 underline-offset-4 hover:text-foreground hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="https://ci.computer/core">Shop Core Computers</a>
-            <a class="inline-flex min-h-11 items-center px-2.5 underline-offset-4 hover:text-foreground hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="https://ci.computer/download">Download Companion</a>
-            <a class="inline-flex min-h-11 items-center px-2.5 underline-offset-4 hover:text-foreground hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="https://docs.ci.computer/docs/apps-available/first-party-apps/even-realities">Docs</a>
-            <a class="inline-flex min-h-11 items-center px-2.5 underline-offset-4 hover:text-foreground hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="https://ci.computer/support">Support</a>
-            <a class="inline-flex min-h-11 items-center px-2.5 underline-offset-4 hover:text-foreground hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="https://ci.computer/privacy-policy">Privacy</a>
-            <a class="inline-flex min-h-11 items-center px-2.5 underline-offset-4 hover:text-foreground hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="https://ci.computer/terms-of-service">Terms</a>
-          </nav>
-        </footer>
-      </div>
-    </div>
+    <div id="root"><!-- setup-page --></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

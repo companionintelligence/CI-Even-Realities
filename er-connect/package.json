@@ -11,9 +11,10 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@companionintelligence/tokens": "1.2.0",
-    "@companionintelligence/ui": "0.3.2",
+    "@companionintelligence/tokens": "1.8.0",
+    "@companionintelligence/ui": "0.5.2",
     "@fontsource-variable/manrope": "^5.3.0",
+    "lucide-react": "0.469.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

@@ -1,6 +1,25 @@
+import { darkTokens } from '@companionintelligence/tokens';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ANALYTICS_NOTICE, ProductLinks, SetupPage } from './src/components/SetupPage';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+
+// Generate real links and icons for script-blocked visitors from the same
+// components as the interactive app. No extra client bundle or inline script.
+function staticPages(gaEnabled: boolean): Plugin {
+  const analytics = gaEnabled ? ANALYTICS_NOTICE : undefined;
+  return {
+    name: 'er-connect:static-pages',
+    transformIndexHtml(html) {
+      return html
+        .replace('__CI_BACKGROUND__', darkTokens.background.hex)
+        .replace('<!-- setup-page -->', () => renderToStaticMarkup(createElement(SetupPage, { analytics })))
+        .replace('<!-- product-links -->', () => renderToStaticMarkup(createElement(ProductLinks)));
+    },
+  };
+}
 
 // Google Analytics 4. The measurement ID is a build-time value
 // (GA_MEASUREMENT_ID, set from the repo variable in the deploy workflow) and is
@@ -65,8 +84,8 @@ function ga4(id: string): Plugin {
 // tsup compiles to a top-level `__reExport(icons_exports, lucide_react_star)` call.
 // That call has side effects, so Rollup cannot tree-shake it: importing the CI
 // <Logo> through @companionintelligence/ui drags the ENTIRE lucide-react library
-// (~790 KB of the ~1.2 MB bundle) into the page. This page only ever uses Logo
-// (the ui kit imports its own handful of lucide icons by name, which stay), so drop
+// (~790 KB of the ~1.2 MB bundle) into the page. The app and kit both import Lucide
+// icons directly by name, which stay in the bundle. Drop only
 // that one statement. If the package is ever republished without it this does
 // nothing, and scripts/check-dist.mjs's bundle-size budget will say so either way.
 function slimIconsPackage(): Plugin {
@@ -96,7 +115,7 @@ export default defineConfig(({ mode }) => {
     // Served from the root of er.ci.computer. Absolute asset URLs also keep the
     // 404 page working when it is served at an arbitrary depth (/a/b/c).
     base: '/',
-    plugins: [slimIconsPackage(), react(), tailwindcss(), ga4(gaId)],
+    plugins: [slimIconsPackage(), react(), tailwindcss(), staticPages(isGaId(gaId)), ga4(gaId)],
     define: {
       __GA_ENABLED__: JSON.stringify(isGaId(gaId)),
     },

@@ -8,20 +8,22 @@ import {
   TabsList,
   TabsTrigger,
   TabsContent,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   Accordion,
   AccordionItem,
   AccordionTrigger,
   AccordionContent,
   Button,
-  ScrollArea,
 } from '@companionintelligence/ui';
+import { CircleHelp, Copy, Images, LifeBuoy, Server, SlidersHorizontal } from 'lucide-react';
 import { DISCORD_URL, DOCS_TROUBLESHOOTING_URL, DOCS_URL, SUPPORT_URL } from '../links';
+
+const HELP_TABS = [
+  { value: 'how', label: 'How it works', icon: CircleHelp },
+  { value: 'shots', label: 'Screenshots', icon: Images },
+  { value: 'manual', label: 'Manual config', icon: SlidersHorizontal },
+  { value: 'backends', label: 'Backends', icon: Server },
+  { value: 'trouble', label: 'Troubleshooting', icon: LifeBuoy },
+];
 
 const LINK = 'rounded-sm text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
@@ -53,27 +55,27 @@ function copy(value: string) {
 export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className="max-h-[85vh] w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0">
-        <DialogHeader className="border-b border-border px-5 py-4">
+      <DialogContent size="xl" className="help-dialog sm:max-w-3xl rounded-lg max-h-[90dvh] w-[calc(100vw-2rem)] gap-0 overflow-hidden border-hairline p-0">
+        <DialogHeader className="help-inset border-b border-hairline py-4">
           <DialogTitle>Help</DialogTitle>
           <DialogDescription className="sr-only">
             How CI Companion works, screenshots, manual setup, backend kinds and troubleshooting.
           </DialogDescription>
         </DialogHeader>
         <Tabs defaultValue="how" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="px-5 pt-3">
+          <div className="help-inset pt-3">
             {/* Wraps on a phone instead of scrolling sideways and clipping the last tabs. */}
-            <TabsList className="h-auto w-full flex-wrap justify-start">
-              <TabsTrigger className="h-8 flex-none" value="how">How it works</TabsTrigger>
-              <TabsTrigger className="h-8 flex-none" value="shots">Screenshots</TabsTrigger>
-              <TabsTrigger className="h-8 flex-none" value="manual">Manual config</TabsTrigger>
-              <TabsTrigger className="h-8 flex-none" value="backends">Backends</TabsTrigger>
-              <TabsTrigger className="h-8 flex-none" value="trouble">Troubleshooting</TabsTrigger>
+            <TabsList className="grid h-auto w-full grid-cols-2 min-[800px]:flex">
+              {HELP_TABS.map(({ value, label, icon: Icon }) => (
+                <TabsTrigger key={value} className="h-9 gap-2 px-1 text-xs last:col-span-2" value={value}>
+                  <Icon aria-hidden="true" className="max-[360px]:hidden" />{label}
+                </TabsTrigger>
+              ))}
             </TabsList>
           </div>
 
-          <ScrollArea className="max-h-[65vh] px-5 py-4">
-            <TabsContent value="how" className="mt-0 space-y-3 text-sm">
+          <div className="help-inset min-h-0 max-h-[65dvh] overflow-y-auto py-4">
+            <TabsContent value="how" className="mt-0 space-y-3 text-sm [overflow-wrap:anywhere]">
               <p className="text-muted-foreground">
                 One glasses app, one wire contract — the backend you pick is a swap, not a
                 rewrite.
@@ -123,32 +125,29 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
               </figure>
             </TabsContent>
 
-            <TabsContent value="manual" className="mt-0 space-y-3 text-sm">
+            <TabsContent value="manual" className="mt-0 space-y-3 text-sm [overflow-wrap:anywhere]">
               <p className="text-muted-foreground">
-                For bringing your own OpenAI-compatible endpoint instead of a Companion Hub.
+                Default settings for an OpenAI-compatible endpoint without Companion Hub.
               </p>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Field</TableHead>
-                    <TableHead>Default</TableHead>
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {MANUAL_CONFIG.map((row) => (
-                    <TableRow key={row.field}>
-                      <TableCell className="font-medium">{row.field}</TableCell>
-                      <TableCell className="font-mono text-xs">{row.value}</TableCell>
-                      <TableCell>
-                        <Button size="sm" variant="ghost" onClick={() => copy(row.value)}>
-                          Copy
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <dl className="divide-y divide-hairline">
+                {MANUAL_CONFIG.map(({ field, value }) => (
+                  <div key={field} className="grid items-center gap-1 py-3 sm:grid-cols-[7rem_1fr]">
+                    <dt className="font-semibold">{field}</dt>
+                    <dd className="flex min-w-0 items-center justify-between gap-2">
+                      <code className="text-xs [overflow-wrap:anywhere]">{value}</code>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="shrink-0 px-2"
+                        aria-label={`Copy ${field}`}
+                        onClick={() => copy(value)}
+                      >
+                        <Copy aria-hidden="true" /><span className="max-[380px]:sr-only">Copy</span>
+                      </Button>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
               <p className="text-xs text-muted-foreground">
                 Running the companion <code>agent-hub</code> instead (Claude Code, Codex CLI, or
                 OpenClaw)? Point Backend URL at its address (default port <code>8787</code>) and
@@ -163,7 +162,7 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {BACKEND_KINDS.map((b) => (
-                  <div key={b.kind} className="rounded-md border border-border bg-card p-3">
+                  <div key={b.kind} className="rounded-md border border-hairline bg-card p-3">
                     <div className="font-mono text-xs font-bold text-primary">{b.kind}</div>
                     <div className="mt-1 text-xs text-muted-foreground">{b.desc}</div>
                   </div>
@@ -222,7 +221,7 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
                 .
               </p>
             </TabsContent>
-          </ScrollArea>
+          </div>
         </Tabs>
       </DialogContent>
     </Dialog>

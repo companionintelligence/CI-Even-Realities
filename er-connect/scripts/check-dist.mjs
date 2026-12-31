@@ -19,6 +19,7 @@
  *   - the static first-paint shell uses the same button classes as the kit
  *   - the CSP stays strict and bundle output stays under a size budget
  */
+import { darkTokens } from '@companionintelligence/tokens';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import vm from 'node:vm';
@@ -156,6 +157,15 @@ one(/<script type="application\/ld\+json">/g, 'JSON-LD block');
 check(/<meta name="robots" content="noindex"/.test(notFoundHtml), '404.html must be noindex');
 check(/<h1\b/.test(indexHtml), 'index.html: static shell must contain an <h1> for crawlers and no-JS visitors');
 
+for (const html of [indexHtml, notFoundHtml]) {
+  check(html.includes(`<meta name="theme-color" content="${darkTokens.background.hex}"`),
+    'theme-color should use the shared dark background');
+  check(!html.includes('<!-- setup-page -->') && !html.includes('<!-- product-links -->'),
+    'static page component was not rendered');
+}
+check(indexHtml.includes(`href="${links.DOCS_INSTALL_URL}"`),
+  'index.html: script-blocked visitors need a link to the installation steps');
+
 const jsonLd = (indexHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/) ?? [])[1];
 try {
   const doc = JSON.parse(jsonLd);
@@ -175,6 +185,8 @@ check(sitemap.includes('<loc>https://er.ci.computer/</loc>'), 'sitemap.xml: the 
 
 try {
   const manifest = JSON.parse(read(join(dist, 'site.webmanifest')));
+  check(manifest.theme_color === darkTokens.background.hex && manifest.background_color === darkTokens.background.hex,
+    'site.webmanifest should match the shared dark background');
   check(manifest.name && manifest.icons?.length >= 2, 'site.webmanifest: needs a name and icons');
   for (const icon of manifest.icons ?? []) check(existsSync(join(dist, icon.src)), `site.webmanifest: icon ${icon.src} does not exist`);
 } catch (error) {

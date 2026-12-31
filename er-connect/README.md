@@ -1,13 +1,11 @@
 # er-connect
 
 The public "Setup & Connect" app for **CI Companion**, live at
-**[er.ci.computer](https://er.ci.computer)**. A real Vite + React app now —
-not a hand-styled static page — built on the canonical
+**[er.ci.computer](https://er.ci.computer)**. This Vite and React app uses the shared
 [`@companionintelligence/ui`](https://github.com/companionintelligence/CI-Common/tree/main/packages/ui)
 component kit and [`@companionintelligence/tokens`](https://github.com/companionintelligence/CI-Common/tree/main/styles/tokens),
-so it renders the real CI phthalo/sage palette, the real logo mark, and the
-same Button/Card/Dialog/Stepper/StatusPill primitives every other CI surface
-uses, instead of a hand-approximated copy.
+including the phthalo and mist palette, Manrope and the shared Button,
+Card, Dialog, Stepper and StatusPill components.
 
 - **Install** — honest about status: CI Companion is a **developer preview**
   with no public store listing or `.ehpk` release yet, so this step points at the
@@ -30,18 +28,13 @@ uses, instead of a hand-approximated copy.
   backend config, supported Backend Kinds, troubleshooting) lives behind a
   `Dialog` with tabs, out of the main flow.
 
-## Why a build step
+## Styling
 
-This used to be plain HTML/CSS/JS with hand-copied hex values standing in
-for the real canon palette — `--bg: #060606` where the real dark background
-is `#041620`, a teal-black, not near-black. CI-Common's own governance
-(`styles/UI-STYLE-GUIDE.md` §11) calls that exact pattern the drift its
-token bundle exists to prevent: *"Consume the package; never copy a token
-block... A hand-copied block is exactly the drift the gate exists to
-catch."* Pulling in the real `@companionintelligence/ui` kit means a real
-npm install against the private `@companionintelligence` registry, and
-Tailwind v4 needs a build step to generate its utility classes — so this is
-now a proper app, not a static file.
+`src/index.css` imports the UI kit's stylesheet, which loads Tailwind and the
+shared design tokens. Keep colors, type sizes and radii in CI-Common. Local
+CSS handles the responsive page layout. The panel and section spacing fall
+back to the kit's responsive grid gutter on older token releases. Use named
+Lucide imports for icons and keep text labels on controls.
 
 ## Develop
 
@@ -84,10 +77,10 @@ never sending the OAuth `code` / `state` to Google, the strict CSP and HSTS
 intact, and the JS stays under a size budget. CI (`ci.yml`, job `er-connect`)
 runs the same build.
 
-The page works before and without JavaScript: `index.html` carries a static
-copy of the header, hero, Buy/Download callouts and footer, and React replaces
-it on start (keep `index.html` and `src/App.tsx` in step; the check compares the
-button classes and links). Manrope is self-hosted from `@fontsource-variable/manrope`
+The page works before and without JavaScript. Vite renders the shared
+`src/components/SetupPage.tsx` at build time into `index.html` and reuses
+its product links on `404.html`. The static setup guide gives way to the
+interactive stepper when React starts. Manrope is self-hosted from `@fontsource-variable/manrope`
 (no Google Fonts request), the Help dialog is loaded on demand, and
 `vite.config.ts` strips a dead `lucide-react` re-export out of
 `@companionintelligence/icons` (it pulled ~790 KB of unused icons into the
