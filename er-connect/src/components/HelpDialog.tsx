@@ -14,7 +14,7 @@ import {
   AccordionContent,
   Button,
 } from '@companionintelligence/ui';
-import { CircleHelp, Copy, Images, LifeBuoy, Server, SlidersHorizontal } from 'lucide-react';
+import { CircleHelp, Copy, Images, LifeBuoy, Server, SlidersHorizontal } from '@companionintelligence/icons';
 import { DISCORD_URL, DOCS_TROUBLESHOOTING_URL, DOCS_URL, SUPPORT_URL } from '../links';
 
 const HELP_TABS = [
@@ -67,7 +67,7 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
             {/* Wraps on a phone instead of scrolling sideways and clipping the last tabs. */}
             <TabsList className="grid h-auto w-full grid-cols-2 min-[800px]:flex">
               {HELP_TABS.map(({ value, label, icon: Icon }) => (
-                <TabsTrigger key={value} className="h-9 gap-2 px-1 text-xs last:col-span-2" value={value}>
+                <TabsTrigger key={value} className="h-9 px-1 text-xs last:col-span-2" value={value}>
                   <Icon aria-hidden="true" className="max-[360px]:hidden" />{label}
                 </TabsTrigger>
               ))}

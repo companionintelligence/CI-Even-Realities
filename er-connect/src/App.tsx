@@ -23,7 +23,7 @@ import {
   MessageCircle,
   Mic,
   Server,
-} from 'lucide-react';
+} from '@companionintelligence/icons';
 import { ANALYTICS_NOTICE, SetupPage } from './components/SetupPage';
 import { useCallback, useState, type ComponentType, type FormEvent } from 'react';
 import { returnedFromSignIn, useConnect } from './auth/useConnect';
@@ -97,7 +97,7 @@ export function App() {
           </p>
         ) : null}
       >
-        <Card className="min-w-0 border-hairline">
+        <Card>
           <CardContent className="setup-panel">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-card-title">Glasses setup</h2>
@@ -113,7 +113,7 @@ export function App() {
                     key={title}
                     step={index}
                     title={title}
-                    icon={step <= index ? <Icon aria-hidden="true" className="icon-lg" /> : undefined}
+                    icon={step <= index ? <Icon aria-hidden="true" className="size-ci-icon-size-lg" /> : undefined}
                     onStepChange={setStep}
                     alwaysClickable
                   />
@@ -153,7 +153,7 @@ export function App() {
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold">Sign in</h3>
                       {connect.identity ? (
-                        <StatusPill className="h-auto max-w-full whitespace-normal break-all" status="success" label={connect.identity.name ?? 'Signed in'} />
+                        <StatusPill showIcon className="h-auto max-w-full whitespace-normal break-all" status="success" label={connect.identity.name ?? 'Signed in'} />
                       ) : null}
                     </div>
                     {connect.identity ? (
@@ -178,12 +178,12 @@ export function App() {
                   </div>
 
                   <form onSubmit={onHubSubmit} noValidate>
-                    <Label htmlFor="hub-host" className="mb-2 flex items-center gap-2 text-sm font-semibold">
-                      <Server aria-hidden="true" className="text-primary" />Companion Hub address
+                    <Label htmlFor="hub-host" className="mb-2 flex items-center gap-ci-icon-gap text-sm font-semibold">
+                      <Server aria-hidden="true" className="size-ci-icon-size shrink-0 text-primary" />Companion Hub address
                     </Label>
                     <div className="hub-address flex flex-wrap gap-2">
                       <Input
-                        className="min-w-0 flex-1 bg-ci-control-bg"
+                        className="flex-1"
                         id="hub-host"
                         name="hub-host"
                         value={connect.hubUrl}
@@ -203,6 +203,7 @@ export function App() {
                     {connect.connectMessage ? (
                       <div className="mt-2">
                         <StatusPill
+                          showIcon
                           className="h-auto max-w-full whitespace-normal break-all text-left"
                           status={
                             connect.connectStatus === 'ok'

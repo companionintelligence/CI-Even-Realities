@@ -32,9 +32,9 @@ Card, Dialog, Stepper and StatusPill components.
 
 `src/index.css` imports the UI kit's stylesheet, which loads Tailwind and the
 shared design tokens. Keep colors, type sizes and radii in CI-Common. Local
-CSS handles the responsive page layout. The panel and section spacing fall
-back to the kit's responsive grid gutter on older token releases. Use named
-Lucide imports for icons and keep text labels on controls.
+CSS uses the shared panel padding and section gaps for the responsive layout.
+Use named imports from `@companionintelligence/icons` for Lucide icons and
+keep text labels on controls.
 
 ## Develop
 
@@ -46,7 +46,7 @@ npm run dev   # http://localhost:5174
 
 ### The private registry
 
-`@companionintelligence/ui` and `@companionintelligence/tokens` are private
+The CI-Common UI, tokens, icons and fonts are private
 packages on GitHub Packages (`npm.pkg.github.com`), per `.npmrc` in this
 directory. `npm install` needs `NODE_AUTH_TOKEN` set to a token with
 `packages:read` for the `companionintelligence` org:
@@ -80,11 +80,9 @@ runs the same build.
 The page works before and without JavaScript. Vite renders the shared
 `src/components/SetupPage.tsx` at build time into `index.html` and reuses
 its product links on `404.html`. The static setup guide gives way to the
-interactive stepper when React starts. Manrope is self-hosted from `@fontsource-variable/manrope`
-(no Google Fonts request), the Help dialog is loaded on demand, and
-`vite.config.ts` strips a dead `lucide-react` re-export out of
-`@companionintelligence/icons` (it pulled ~790 KB of unused icons into the
-bundle; the plugin warns if the package changes shape).
+interactive stepper when React starts. The page serves Manrope locally from
+`@companionintelligence/fonts` and loads Help on demand. The shared icon
+library uses named ES module exports, so Vite can remove unused icons.
 
 `dist/` is what actually gets deployed — `wrangler.jsonc`'s
 `assets.directory` points at it. `public/_headers` (security headers, CSP)

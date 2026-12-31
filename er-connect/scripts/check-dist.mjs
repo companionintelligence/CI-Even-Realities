@@ -314,11 +314,11 @@ check(/^\s*Strict-Transport-Security:\s*max-age=\d{7,}/m.test(headers), '_header
 check(/\/static\/\*\s*\n\s*Cache-Control:[^\n]*immutable/.test(headers), '_headers: /static/* must be cached as immutable');
 
 // --- bundle budget -------------------------------------------------------------------
-// The CI icons package re-exports all of lucide-react unless vite.config.ts strips that
-// statement; without it the JS is ~1.2 MB. Keep a hard budget so a regression is loud.
+// The icons package re-exports Lucide as ESM. Keep this budget so pulling
+// the entire icon set back into the client bundle fails the build.
 const jsBytes = jsFiles.reduce((sum, f) => sum + statSync(f).size, 0);
 const budget = 650 * 1024;
-check(jsBytes <= budget, `JS bundle is ${(jsBytes / 1024).toFixed(0)} KB, over the ${(budget / 1024).toFixed(0)} KB budget (see slimIconsPackage in vite.config.ts)`);
+check(jsBytes <= budget, `JS bundle is ${(jsBytes / 1024).toFixed(0)} KB, over the ${(budget / 1024).toFixed(0)} KB budget`);
 for (const file of staticFiles.filter((f) => f.endsWith('.woff2'))) {
   check(statSync(file).size < 60 * 1024, `${relative(dist, file)} is larger than expected for a Latin subset`);
 }

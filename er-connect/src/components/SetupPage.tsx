@@ -1,5 +1,5 @@
 import { buttonVariants } from '@companionintelligence/ui';
-import { BookOpen, Download, Glasses, Monitor } from 'lucide-react';
+import { BookOpen, Download, Glasses, Monitor } from '@companionintelligence/icons';
 import * as React from 'react';
 import {
   BUY_LABEL,
@@ -75,8 +75,8 @@ export function SetupPage({ children, help, helpError, analytics }: SetupPagePro
       {helpError}
       <main id="main" tabIndex={-1} className="setup-layout focus:outline-none">
         <div className="flex min-w-0 flex-col gap-4">
-          <p className="flex items-center gap-2 text-label text-primary uppercase">
-            <Glasses aria-hidden="true" className="icon-lg" />
+          <p className="flex items-center gap-ci-icon-gap text-label text-primary uppercase">
+            <Glasses aria-hidden="true" className="size-ci-icon-size-lg" />
             CI Companion
           </p>
           <h1 className="text-display text-balance">
