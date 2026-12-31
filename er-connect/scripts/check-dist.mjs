@@ -19,6 +19,9 @@
  *   - the static first-paint shell uses the same button classes as the kit
  *   - the CSP stays strict and bundle output stays under a size budget
  */
+import { darkTokens } from '@companionintelligence/tokens';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import vm from 'node:vm';
@@ -156,6 +159,15 @@ one(/<script type="application\/ld\+json">/g, 'JSON-LD block');
 check(/<meta name="robots" content="noindex"/.test(notFoundHtml), '404.html must be noindex');
 check(/<h1\b/.test(indexHtml), 'index.html: static shell must contain an <h1> for crawlers and no-JS visitors');
 
+for (const html of [indexHtml, notFoundHtml]) {
+  check(html.includes(`<meta name="theme-color" content="${darkTokens.background.hex}"`),
+    'theme-color should use the shared dark background');
+  check(!html.includes('<!-- setup-page -->') && !html.includes('<!-- product-links -->'),
+    'static page component was not rendered');
+}
+check(indexHtml.includes(`href="${links.DOCS_INSTALL_URL}"`),
+  'index.html: script-blocked visitors need a link to the installation steps');
+
 const jsonLd = (indexHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/) ?? [])[1];
 try {
   const doc = JSON.parse(jsonLd);
@@ -175,6 +187,8 @@ check(sitemap.includes('<loc>https://er.ci.computer/</loc>'), 'sitemap.xml: the 
 
 try {
   const manifest = JSON.parse(read(join(dist, 'site.webmanifest')));
+  check(manifest.theme_color === darkTokens.background.hex && manifest.background_color === darkTokens.background.hex,
+    'site.webmanifest should match the shared dark background');
   check(manifest.name && manifest.icons?.length >= 2, 'site.webmanifest: needs a name and icons');
   for (const icon of manifest.icons ?? []) check(existsSync(join(dist, icon.src)), `site.webmanifest: icon ${icon.src} does not exist`);
 } catch (error) {
@@ -300,11 +314,11 @@ check(/^\s*Strict-Transport-Security:\s*max-age=\d{7,}/m.test(headers), '_header
 check(/\/static\/\*\s*\n\s*Cache-Control:[^\n]*immutable/.test(headers), '_headers: /static/* must be cached as immutable');
 
 // --- bundle budget -------------------------------------------------------------------
-// The CI icons package re-exports all of lucide-react unless vite.config.ts strips that
-// statement; without it the JS is ~1.2 MB. Keep a hard budget so a regression is loud.
+// The icons package re-exports Lucide as ESM. Keep this budget so pulling
+// the entire icon set back into the client bundle fails the build.
 const jsBytes = jsFiles.reduce((sum, f) => sum + statSync(f).size, 0);
 const budget = 650 * 1024;
-check(jsBytes <= budget, `JS bundle is ${(jsBytes / 1024).toFixed(0)} KB, over the ${(budget / 1024).toFixed(0)} KB budget (see slimIconsPackage in vite.config.ts)`);
+check(jsBytes <= budget, `JS bundle is ${(jsBytes / 1024).toFixed(0)} KB, over the ${(budget / 1024).toFixed(0)} KB budget`);
 for (const file of staticFiles.filter((f) => f.endsWith('.woff2'))) {
   check(statSync(file).size < 60 * 1024, `${relative(dist, file)} is larger than expected for a Latin subset`);
 }
@@ -316,21 +330,19 @@ for (const name of ['screenshot-chat.webp', 'screenshot-settings.webp']) {
 // --- static shell uses the kit's own button classes ----------------------------------
 try {
   const { buttonVariants } = await import('@companionintelligence/ui');
-  const expected = {
-    'hero BUY (default)': buttonVariants({ variant: 'default' }),
-    'hero DOWNLOAD (outline)': buttonVariants({ variant: 'outline' }),
-    'header Docs (default sm)': buttonVariants({ variant: 'default', size: 'sm' }),
-  };
-  for (const [label, classes] of Object.entries(expected)) {
-    check(indexHtml.includes(`class="${classes}"`), `index.html static shell: ${label} classes drifted from the kit's buttonVariants`);
+  // React escapes characters in Tailwind selectors such as [&>svg]. Compare
+  // the serialized attribute on the actual destination, including those escapes.
+  function checkButton(html, href, options, label) {
+    const sample = renderToStaticMarkup(createElement('a', { className: buttonVariants(options) }));
+    const [attribute] = sample.match(/class="[^"]+"/);
+    check(anchorFor(html, href).some((tag) => tag.includes(attribute)),
+      `${label} classes drifted from the kit's buttonVariants`);
   }
-  // The 404 carries the same two hero callouts, so it must use the same classes.
-  for (const [label, classes] of [
-    ['404 BUY (default)', expected['hero BUY (default)']],
-    ['404 DOWNLOAD (outline)', expected['hero DOWNLOAD (outline)']],
-  ]) {
-    check(notFoundHtml.includes(`class="${classes}"`), `404.html: ${label} classes drifted from the kit's buttonVariants`);
+  for (const [name, html] of [['index.html', indexHtml], ['404.html', notFoundHtml]]) {
+    checkButton(html, links.BUY_URL, { variant: 'default' }, `${name}: BUY`);
+    checkButton(html, links.DOWNLOAD_URL, { variant: 'outline' }, `${name}: DOWNLOAD`);
   }
+  checkButton(indexHtml, links.DOCS_URL, { variant: 'default', size: 'sm' }, 'index.html: header Docs');
 } catch (error) {
   fail(`could not load @companionintelligence/ui to compare button classes: ${error.message}`);
 }
