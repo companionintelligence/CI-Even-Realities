@@ -14,7 +14,7 @@ name: Deploy er-connect (Cloudflare Workers static assets)
 # app now (@companionintelligence/ui), so it needs an install + build step
 # before wrangler can see anything in dist/.
 #
-# Only the deploy job sees the Cloudflare credentials. It runs in the
+# Only deploy and explicit read-only verification use the
 # er-connect-production environment: create that first, restrict it to main, and
 # keep CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID there as environment
 # secrets, not repository secrets (er-connect/README.md, Deploy). A run that
@@ -26,13 +26,46 @@ name: Deploy er-connect (Cloudflare Workers static assets)
 on:
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: Check production credentials and current deployment only (overrides publish options)
+        type: boolean
+        default: false
       dry_run:
         description: Build and check only, deploy nothing (untick to deploy)
         type: boolean
         default: true
 
 jobs:
+  verify:
+    name: Check access and current production deployment (read only)
+    if: github.ref == 'refs/heads/main' && inputs.verify_only
+    environment:
+      name: er-connect-production
+      deployment: false
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Read the active deployment without checking out or publishing code
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare API token}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
+          curl -fsS --max-time 20 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/ci-er-connect/deployments" |
+            jq -er 'select(.success == true) | .result.deployments[0].id | select(test("^[a-f0-9-]{32,36}$"))' > deployment-id
+
+      - name: Check the public page
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 20 https://er.ci.computer/ -o home.html
+          grep -Fq 'Even Realities G2' home.html
+          echo "Read deployment \`$(cat deployment-id)\` and checked er.ci.computer. Nothing was published." >> "$GITHUB_STEP_SUMMARY"
+
   build:
+    if: ${{ !inputs.verify_only }}
     name: Build and check er-connect/
     runs-on: ubuntu-latest
     permissions:
@@ -42,12 +75,24 @@ jobs:
       run:
         working-directory: er-connect
     steps:
-      - uses: actions/checkout@v4
+      - name: Require main for production
+        working-directory: .
+        if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::Dispatch from main to publish er.ci.computer."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Confirm the checked out revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20.19.0'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: er-connect/package-lock.json
 
@@ -64,6 +109,27 @@ jobs:
         env:
           GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
 
+      - name: Stamp the checked build
+        run: printf '%s\n' "$GITHUB_SHA" > dist/version.txt
+
+      - name: Check keyboard access and phone and desktop layouts
+        id: ui
+        working-directory: .
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/ui-tools" --ignore-scripts --no-audit --no-fund playwright-core@1.65.2
+          export NODE_PATH="$RUNNER_TEMP/ui-tools/node_modules"
+          export CHROME_PATH="$(command -v google-chrome)"
+          node .github/scripts/check-ui.cjs er-connect/dist "$RUNNER_TEMP/ui-screenshots"
+
+      - name: Attach responsive screenshots
+        if: ${{ !cancelled() && steps.ui.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-screenshots
+          path: ${{ runner.temp }}/ui-screenshots
+          retention-days: 7
+
       # Exactly what gets deployed: the wrangler config and the built files.
       - name: Assemble the deploy bundle
         working-directory: .
@@ -72,16 +138,16 @@ jobs:
           cp -R er-connect/wrangler.jsonc er-connect/dist er-connect-site/
 
       - name: Set up Node.js for wrangler
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
       - name: Check the bundle with wrangler (no credentials)
         working-directory: er-connect-site
-        run: npx --yes wrangler@4 deploy --dry-run
+        run: npx --yes wrangler@4.177.0 deploy --dry-run
 
       - name: Upload the deploy bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: er-connect-site
           path: er-connect-site
@@ -98,10 +164,11 @@ jobs:
   deploy:
     name: Publish er-connect/ to Cloudflare
     needs: build
-    if: ${{ !inputs.dry_run }}
+    if: ${{ !inputs.verify_only && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     environment: er-connect-production
-    permissions: {} # no repository access: it only takes this run's bundle
+    permissions:
+      contents: read # Resolve main immediately before publishing.
     # One deploy at a time, never cancelled half way. On this job only, so a dry
     # run cannot cancel a deploy.
     concurrency:
@@ -120,39 +187,54 @@ jobs:
           fi
 
       - name: Download the deploy bundle
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: er-connect-site
           path: er-connect-site
+          digest-mismatch: error
 
       - name: Set up Node.js for wrangler
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
-      - name: Publish to Cloudflare
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: '4'
-          workingDirectory: er-connect-site
-          command: deploy
+      - name: Install the checked Wrangler release
+        working-directory: er-connect-site
+        run: npm install --prefix "$RUNNER_TEMP/wrangler" --ignore-scripts --no-audit --no-fund wrangler@4.177.0
 
-      # A green deploy is not proof the site changed (this one sat stale for a
-      # while). Fetch the live page and assert the cross-links are in it.
-      - name: Verify the live site
+      - name: Reject a superseded main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          for attempt in 1 2 3 4 5 6; do
-            html="$(curl -fsSL --max-time 20 https://er.ci.computer/ || true)"
-            if printf '%s' "$html" | grep -q 'href="https://ci.computer/core"' \
-              && printf '%s' "$html" | grep -q 'href="https://ci.computer/download"' \
-              && curl -fsS --max-time 20 -o /dev/null https://er.ci.computer/robots.txt; then
-              echo "Live site serves the new build."
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+
+      - name: Publish to Cloudflare
+        working-directory: er-connect-site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test "$(cat dist/version.txt)" = "$GITHUB_SHA"
+          "$RUNNER_TEMP/wrangler/node_modules/.bin/wrangler" deploy --message "$GITHUB_SHA"
+
+      - name: Verify the live revision and links
+        run: |
+          set -euo pipefail
+          base=https://er.ci.computer
+          for attempt in {1..6}; do
+            if curl -fsS --max-time 20 "$base/version.txt?release=$GITHUB_SHA" -o revision &&
+              grep -Fxq "$GITHUB_SHA" revision &&
+              curl -fsS --max-time 20 "$base/" -o home.html &&
+              grep -Fq 'href="https://ci.computer/core"' home.html &&
+              grep -Fq 'href="https://ci.computer/download"' home.html &&
+              curl -fsS --max-time 20 -o /dev/null "$base/robots.txt"; then
+              echo "Verified $GITHUB_SHA at $base."
               exit 0
             fi
-            echo "Attempt $attempt: live site does not show the new build yet; retrying in 10s"
             sleep 10
           done
-          echo "::error title=Live site is stale::https://er.ci.computer/ does not contain the Buy/Download links after deploy."
+          echo "::error::The live setup page did not verify for $GITHUB_SHA."
           exit 1

@@ -143,6 +143,10 @@ and deploys only when asked:
 # Dry run (the default): build and check, deploy nothing, no Cloudflare credentials
 gh workflow run deploy-er-connect.yml --repo companionintelligence/CI-Even-Realities --ref main
 
+# Check the production deployment and public page without building or uploading
+gh workflow run deploy-er-connect.yml --repo companionintelligence/CI-Even-Realities --ref main \
+  -f verify_only=true
+
 # Deploy
 gh workflow run deploy-er-connect.yml --repo companionintelligence/CI-Even-Realities --ref main \
   -f dry_run=false
@@ -167,8 +171,14 @@ Cloudflare Workers" template, scoped to the account that owns `ci.computer`;
 the account ID from the dashboard sidebar under Workers & Pages → Overview.
 `NODE_AUTH_TOKEN` for the private registry install comes from the workflow's own
 `secrets.GITHUB_TOKEN`, so no extra secret is needed for that. The workflow pins
-`wranglerVersion: '4'`, fails with a clear message when either secret is
+`wrangler@4.177.0`, fails with a clear message when either secret is
 missing, and ends by fetching the live site to prove the new build is served.
+
+Every build captures the setup page and Help dialog at 320, 390 and 1440 px.
+The production job checks that the artifact revision still matches main before
+uploading. It compares the live /version.txt with the checked commit and verifies
+the home page and robots.txt. Read-only verification checks deployment access
+and the public page, and overrides the publish option.
 
 ### Give a future Claude session Cloudflare access instead
 

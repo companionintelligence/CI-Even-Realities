@@ -18,6 +18,7 @@ import {
   CircleHelp,
   Glasses,
   Link2,
+  ListChecks,
   LogIn,
   LogOut,
   MessageCircle,
@@ -86,7 +87,7 @@ export function App() {
       <SetupPage
         analytics={__GA_ENABLED__ ? ANALYTICS_NOTICE : undefined}
         help={
-          <Button variant="ghost" size="sm" onClick={openHelp} onPointerEnter={preloadHelp} onFocus={preloadHelp}>
+          <Button variant="ghost" size="sm" aria-haspopup="dialog" onClick={openHelp} onPointerEnter={preloadHelp} onFocus={preloadHelp}>
             <CircleHelp aria-hidden="true" />Help
           </Button>
         }
@@ -100,7 +101,9 @@ export function App() {
         <Card>
           <CardContent className="setup-panel">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-card-title">Glasses setup</h2>
+              <h2 className="setup-title text-card-title">
+                <ListChecks aria-hidden="true" />Glasses setup
+              </h2>
               <span className="text-xs text-muted-foreground" aria-live="polite">
                 <span className="sr-only">{STEPS[step].title}, </span>
                 Step {step + 1} of {STEPS.length}

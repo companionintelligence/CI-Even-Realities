@@ -1,5 +1,5 @@
 import { buttonVariants } from '@companionintelligence/ui';
-import { BookOpen, Download, Glasses, Monitor } from '@companionintelligence/icons';
+import { BookOpen, Download, Glasses, ListChecks, Monitor } from '@companionintelligence/icons';
 import * as React from 'react';
 import {
   BUY_LABEL,
@@ -89,7 +89,9 @@ export function SetupPage({ children, help, helpError, analytics }: SetupPagePro
         </div>
         {children ?? (
           <section className="setup-panel rounded-lg border border-hairline bg-card" aria-labelledby="steps-title">
-            <h2 id="steps-title" className="text-card-title">Set up in three steps</h2>
+            <h2 id="steps-title" className="setup-title text-card-title">
+              <ListChecks aria-hidden="true" />Set up in three steps
+            </h2>
             <ol className="mt-4 list-decimal space-y-3 pl-5 text-sm leading-relaxed">
               <li>
                 <strong>Install.</strong> CI Companion for Even Realities G2 is a developer preview with no public download or store listing yet. If you have access, follow the{' '}

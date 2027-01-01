@@ -13,3 +13,6 @@
 
 /assets/*
   Cache-Control: public, max-age=86400
+
+/version.txt
+  Cache-Control: no-store
