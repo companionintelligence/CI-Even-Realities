@@ -182,8 +182,16 @@ end
 Dir.glob(File.join(WORKFLOWS, '*.yml')).sort.each do |file|
   name = File.basename(file)
 
-  test "#{name} starts by dispatch or schedule only" do
-    extra = triggers(workflow(name)).keys - %w[workflow_dispatch schedule]
+  test "#{name} has only approved triggers" do
+    wf = workflow(name)
+    approved = %w[workflow_dispatch schedule]
+    # The existing critical journey also runs on PRs. Keep that exception read-only.
+    if name == 'critical-recovery.yml'
+      approved << 'pull_request'
+      check(wf['permissions'] == { 'contents' => 'read', 'packages' => 'read' }, 'critical journey can write')
+      check(!wf['jobs'].to_s.include?('secrets.CLOUDFLARE'), 'PRs must never use Cloudflare credentials')
+    end
+    extra = triggers(wf).keys - approved
     check(extra.empty?, "unexpected triggers: #{extra}")
   end
 
@@ -395,15 +403,21 @@ test 'deploy-er-connect: a plain dispatch is a dry run' do
   wf = workflow('deploy-er-connect.yml')
   input = triggers(wf).dig('workflow_dispatch', 'inputs', 'dry_run')
   check(input.values_at('type', 'default') == ['boolean', true], "got #{input}")
-  check(wf.dig('jobs', 'deploy', 'if') == '${{ !inputs.dry_run }}', "deploy runs on: #{wf.dig('jobs', 'deploy', 'if').inspect}")
+  check(wf.dig('jobs', 'deploy', 'if') == "${{ !inputs.verify_only && !inputs.dry_run && github.ref == 'refs/heads/main' }}", "deploy runs on: #{wf.dig('jobs', 'deploy', 'if').inspect}")
   check(wf.dig('jobs', 'deploy', 'needs') == 'build', 'deploy does not wait for the checked build')
 end
 
-test 'deploy-er-connect: only the deploy job can see the Cloudflare credentials' do
+test 'deploy-er-connect: only explicit main-branch publish and verification jobs use Cloudflare' do
   wf = workflow('deploy-er-connect.yml')
   check(wf.dig('jobs', 'deploy', 'environment') == 'er-connect-production', 'deploy has no protected environment')
   check(wf['env'].nil?, 'workflow-wide env')
-  wf['jobs'].reject { |id, _| id == 'deploy' }.each do |id, job|
+  check(triggers(wf).dig('workflow_dispatch', 'inputs', 'verify_only', 'default') == false, 'verification must be opt-in')
+  check(wf.dig('jobs', 'build', 'if') == '${{ !inputs.verify_only }}', 'verification must skip the deploy bundle')
+  verify = wf.dig('jobs', 'verify')
+  check(verify['if'] == "github.ref == 'refs/heads/main' && inputs.verify_only", 'unsafe verify gate')
+  check(verify['environment'] == { 'name' => 'er-connect-production', 'deployment' => false }, 'wrong verify environment')
+  check(verify['steps'].none? { |s| s['uses'] || s['run'].include?('wrangler') }, 'verify job must only read')
+  wf['jobs'].reject { |id, _| %w[deploy verify].include?(id) }.each do |id, job|
     check(job['environment'].nil?, "#{id} uses an environment")
     check(!job.to_s.include?('secrets.CLOUDFLARE'), "#{id} reads a Cloudflare secret")
   end

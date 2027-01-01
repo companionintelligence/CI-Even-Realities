@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -48,11 +49,17 @@ const MANUAL_CONFIG = [
   { field: 'API Mode', value: 'auto — probes the server, or force completions / responses' },
 ];
 
-function copy(value: string) {
-  navigator.clipboard?.writeText(value).catch(() => {});
-}
-
 export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
+  const [notice, setNotice] = useState('');
+  async function copy(field: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice(`Copied ${field}.`);
+    } catch {
+      setNotice(`Select the ${field} text to copy it manually.`);
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="xl" className="help-dialog sm:max-w-3xl rounded-lg max-h-[90dvh] w-[calc(100vw-2rem)] gap-0 overflow-hidden border-hairline p-0">
@@ -129,6 +136,7 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
               <p className="text-muted-foreground">
                 Default settings for an OpenAI-compatible endpoint without Companion Hub.
               </p>
+              <p role="status" className="text-sm text-primary">{notice}</p>
               <dl className="divide-y divide-hairline">
                 {MANUAL_CONFIG.map(({ field, value }) => (
                   <div key={field} className="grid items-center gap-1 py-3 sm:grid-cols-[7rem_1fr]">
@@ -138,9 +146,9 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="shrink-0 px-2"
+                        className="min-h-11 min-w-11 shrink-0 px-2"
                         aria-label={`Copy ${field}`}
-                        onClick={() => copy(value)}
+                        onClick={() => copy(field, value)}
                       >
                         <Copy aria-hidden="true" /><span className="max-[380px]:sr-only">Copy</span>
                       </Button>

@@ -73,10 +73,21 @@
   grid-template-columns: repeat(auto-fit, minmax(min(13.25rem, 100%), 1fr));
 }
 
+.setup-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ci-icon-gap);
+}
+.setup-title svg {
+  width: var(--ci-icon-size-lg);
+  height: var(--ci-icon-size-lg);
+  color: var(--primary);
+}
+.ci-page header nav :is(button, a),
 .product-links a,
 .setup-panel :is(a.inline-flex, button, input) {
   height: auto;
-  min-height: 2.625rem;
+  min-height: 2.75rem;
   white-space: normal;
 }
 .setup-panel a.inline-flex { text-align: center; }
